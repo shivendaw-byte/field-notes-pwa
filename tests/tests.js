@@ -1211,7 +1211,7 @@
     var t = T.text();
     assert(/1 repeated card was combined/.test(t), "file repeats not reported: " + t.slice(0, 300));
     assert(/4 new people/.test(t) && /3 from Penn/.test(t), t.slice(0, 400));
-    assert(/1 already here: 1 get empty fields filled in/.test(t), t.slice(0, 500));
+    assert(/1 already here: 1 get missing details added/.test(t), t.slice(0, 500));
     T.click('[data-act="pvquickpenn"]');
     var names = ev("state.contacts.map(function (c) { return c.name; }).sort()");
     eq(names, ["Avery Stone", "Blake Rivers", "Casey Field", "Devon J Marsh", "Mom"]);
@@ -1294,6 +1294,160 @@
     var lowered = ev("state.contacts").filter(function (c) { return tiers[c.id] && rank[c.tier] < rank[tiers[c.id]]; });
     eq(lowered.length, 0);
     eq(ev("state.contacts.filter(function (c) { return /second copy/.test(c.notes); }).length"), 40, "notes from the second copy were lost");
+  });
+
+  /* ================= Die-hard and Dawg (v9.13) ================= */
+
+  test("six sections: Die-hard (0) and Dawg (0.5) above Close, with their own lists, symbols and colours", async function () {
+    var s = FNFake.makeState(0, 1);
+    s.contacts.push(Object.assign(FNFake.makeContacts(1, 900)[0], { id: "d1", name: "Ride Or Die", tier: "Acquaintance" }));
+    await boot(s, { ver: "x" });
+    eq(T.$$('.filters [data-act="filter"]').slice(0, 6).map(function (b) { return b.dataset.val; }),
+       ["Die-hard", "Dawg", "Close", "Middle", "Acquaintance", "Networking"]);
+    T.click('[data-act="filter"][data-val="Acquaintance"]');
+    T.click('.row-head[data-id="d1"]');
+    T.click('.row-body [data-act="settier"][data-val="Die-hard"]');
+    eq(ev("byId('d1').tier"), "Die-hard");
+    T.click('[data-act="filter"][data-val="Die-hard"]');
+    eq(T.$$(".row").length, 1);
+    var badge = T.$('.row-head[data-id="d1"] .badge');
+    eq(badge.dataset.t, "Die-hard");
+    assert(T.app().getComputedStyle(badge).color !== T.app().getComputedStyle(T.$(".row-name")).color, "badge has no colour of its own");
+    ev("state.settings.tierMode = 'symbol'; render()");
+    assert(/0°/.test(T.$('[data-act="filter"][data-val="Die-hard"]').innerText) && /0\.5°/.test(T.$('[data-act="filter"][data-val="Dawg"]').innerText));
+    // CSV round trip keeps the new tiers
+    ev("byId('d1').tier = 'Dawg'");
+    eq(ev("parseCSV(csvString())[0].tier"), "Dawg");
+  });
+
+  test("Die-hard and Dawg get reminders like Close; one card at a time still", async function () {
+    var s = FNFake.makeState(0, 1);
+    function p(o) { return Object.assign(FNFake.makeContacts(1, Math.floor(Math.random() * 1e6))[0], { potential: "Strong", interactions: [], lastContact: "", tierSince: "2025-01-01" }, o); }
+    s.contacts.push(p({ id: "dh", name: "Die Hard One", tier: "Die-hard" }));
+    s.contacts.push(p({ id: "dg", name: "Dawg One", tier: "Dawg" }));
+    await boot(s, { ver: "x" });
+    eq(T.$$("#nudge strong").length, 1);
+    eq(ev("worthReaching(true).map(function (c) { return c.id; }).sort()"), ["dg", "dh"]);
+    eq(ev("COLD_TABLE['Die-hard'].Strong < COLD_TABLE.Close.Strong && COLD_TABLE.Dawg.Strong < COLD_TABLE.Close.Strong"), true);
+    // a bulk move into Die-hard staggers like Close
+    var s2 = FNFake.makeState(0, 1);
+    for (var i = 0; i < 8; i++) s2.contacts.push(p({ id: "m" + i, tier: "Acquaintance", potential: "" }));
+    await boot(s2, { ver: "x" });
+    ev("bulkMove(" + JSON.stringify(s2.contacts.map(function (c) { return c.id; })) + ", 'Die-hard')");
+    assert(new Set(ev("state.contacts.map(function (c) { return c.tierSince; })")).size >= 6, "not staggered");
+  });
+
+  /* ================= several numbers, merging (v9.13) ================= */
+
+  test("numbers: country labels, WhatsApp links, same number in any format", async function () {
+    await boot(null);
+    eq(ev("[phoneLabel('+91 98765 43210', 'Sam'), phoneLabel('+44 7700 900123', 'Sam'), phoneLabel('+971 50 123 4567', 'Sam'), phoneLabel('215-555-0100', 'Sam'), phoneLabel('+1 215 555 0100', 'Sam'), phoneLabel('+91 98765 43210', 'Sam Lee WhatsApp'), phoneLabel('0044 7700 900123', 'Sam')]"),
+       ["India", "UK", "UAE", "Other", "Other", "WhatsApp · India", "UK"]);
+    eq(ev("[waLink('+91 98765 43210'), waLink('(215) 555-0100'), waLink('+1 215 555 0100'), waLink('12')]"),
+       ["https://wa.me/919876543210", "https://wa.me/12155550100", "https://wa.me/12155550100", ""]);
+    eq(ev("phoneKey('+1 (215) 555-0100') === phoneKey('215.555.0100')"), true);
+  });
+
+  test("same person: 'Sam Lee India' and 'Sam Lee WhatsApp' are Sam Lee; numbered, 'Sam Jordan' and 'Sam India' are not", async function () {
+    await boot(null);
+    function same(a, b) { return ev("samePerson(" + JSON.stringify({ name: a }) + "," + JSON.stringify({ name: b }) + ")"); }
+    eq([same("Sam Lee India", "Sam Lee"), same("Sam Lee WhatsApp", "Sam Lee"), same("Sam Lee UK", "Sam Lee India"),
+        same("Guest Person 1", "Guest Person 2"), same("Sam Lee 2", "Sam Lee"),
+        same("Sam Jordan", "Sam"), same("Sam India", "Sam"), same("Sam Lee India", "Sam Park"), same("Sam Lee Penn", "Sam Lee Drexel")],
+       [true, true, true, false, false, false, false, false, false]);
+  });
+
+  test("contacts file: a US card and an India card for one person become one contact with both numbers", async function () {
+    await boot(FNFake.makeState(0, 1), { ver: "x" });
+    var vcf = ["BEGIN:VCARD", "VERSION:3.0", "N:Lee;Sam;;;", "FN:Sam Lee", "TEL;TYPE=CELL:(215) 555-0700", "END:VCARD",
+               "BEGIN:VCARD", "VERSION:3.0", "N:Lee India;Sam;;;", "FN:Sam Lee India", "TEL;TYPE=CELL:+91 98765 43210", "END:VCARD",
+               "BEGIN:VCARD", "VERSION:3.0", "N:Park;Jo;;;", "FN:Jo Park", "TEL;TYPE=CELL:215-555-0701", "TEL;TYPE=HOME:215-555-0702", "TEL;TYPE=CELL:+44 7700 900123", "END:VCARD", ""
+              ].join(String.fromCharCode(13, 10));
+    await importFile(vcf, "c.vcf");
+    assert(/1 repeated card was combined/.test(T.text()), T.text().slice(0, 300));
+    T.click('[data-act="pvquick"]');
+    var sam = ev("state.contacts.filter(function (c) { return c.name === 'Sam Lee'; })[0]");
+    eq([sam.phone, sam.otherPhones], ["(215) 555-0700", [{ n: "+91 98765 43210", label: "India" }]]);
+    var jo = ev("state.contacts.filter(function (c) { return c.name === 'Jo Park'; })[0]");
+    eq(jo.otherPhones, [{ n: "215-555-0702", label: "Home" }, { n: "+44 7700 900123", label: "UK" }]);
+    eq(ev("state.contacts.length"), 2);
+  });
+
+  test("Select -> Merge into one: keeps the closest tier, the plain name, every number; undo restores both", async function () {
+    var s = FNFake.makeState(0, 1);
+    s.contacts.push(Object.assign(FNFake.makeContacts(1, 910)[0], { id: "us", name: "Sam Lee", tier: "Middle", phone: "215-555-0710", notes: "hall", interactions: ["2026-10-01"] }));
+    s.contacts.push(Object.assign(FNFake.makeContacts(1, 911)[0], { id: "in", name: "Sam Lee WhatsApp", tier: "Acquaintance", phone: "+91 98765 43210", notes: "summer in Mumbai", interactions: ["2026-07-01"] }));
+    s.contacts.push(Object.assign(FNFake.makeContacts(1, 912)[0], { id: "x", name: "Someone Else", tier: "Middle" }));
+    await boot(s, { ver: "x" });
+    // the two copies sit in different tiers, so pick them from a search across everyone
+    T.click('[data-act="filter"][data-val="Middle"]');
+    T.type("#tierSearch", "Sam Lee"); await wait(200);
+    T.click('[data-act="toggleall"]');
+    T.click('[data-act="selmode"]');
+    T.click('[data-act="selpick"][data-id="us"]');
+    assert(!T.$('[data-act="selmerge"]'), "Merge should need two people");
+    T.click('[data-act="selpick"][data-id="in"]');
+    T.click('[data-act="selmerge"]');
+    eq(ev("state.contacts.length"), 2);
+    var m = ev("byId('us')");
+    eq([m.name, m.tier, m.phone, m.otherPhones, m.interactions, m.notes],
+       ["Sam Lee", "Middle", "215-555-0710", [{ n: "+91 98765 43210", label: "WhatsApp · India" }], ["2026-07-01", "2026-10-01"], "hall · summer in Mumbai"]);
+    T.click('[data-act="undomerge"]');
+    eq(ev("state.contacts.length"), 3);
+    eq(ev("'otherPhones' in byId('us')"), false);
+  });
+
+  test("Duplicates screen finds 'Sam Lee India' next to 'Sam Lee' and keeps the plain name", async function () {
+    var s = FNFake.makeState(0, 1);
+    s.contacts.push(Object.assign(FNFake.makeContacts(1, 920)[0], { id: "a", name: "Sam Lee India", tier: "Close", phone: "+91 98765 43210" }));
+    s.contacts.push(Object.assign(FNFake.makeContacts(1, 921)[0], { id: "b", name: "Sam Lee", tier: "Acquaintance", phone: "215-555-0720" }));
+    await boot(s, { ver: "x" });
+    eq(ev("dupeGroups().length"), 1);
+    T.click('[data-act="opensettings"]');
+    T.click('[data-act="opendupes"]');
+    T.click('[data-act="mergegroup"]');
+    var m = ev("state.contacts[0]");
+    eq([m.id, m.name, m.tier, m.phone, m.otherPhones], ["a", "Sam Lee", "Close", "+91 98765 43210", [{ n: "215-555-0720", label: "Other" }]]);
+  });
+
+  test("open contact: every number with Call and WhatsApp; add, make main, remove with undo", async function () {
+    var s = FNFake.makeState(0, 1);
+    s.contacts.push(Object.assign(FNFake.makeContacts(1, 930)[0], { id: "p", name: "Numbers Person", tier: "Middle", phone: "215-555-0730" }));
+    await boot(s, { ver: "x" });
+    T.click('[data-act="filter"][data-val="Middle"]');
+    T.click('.row-head[data-id="p"]');
+    var answers = ["+91 98765 43210", ""];
+    T.app().prompt = function (q, d) { var a = answers.shift(); return a === "" ? d : a; };
+    T.click('.row-body [data-act="addphone"]');
+    eq(ev("byId('p').otherPhones"), [{ n: "+91 98765 43210", label: "India" }]);
+    var links = T.$$('.row-body .phonerow a').map(function (a) { return a.getAttribute("href"); });
+    eq(links, ["tel:2155550730", "https://wa.me/12155550730", "tel:+919876543210", "https://wa.me/919876543210"]);
+    // the same number again is refused
+    answers = ["+91 (98765) 43210"];
+    T.click('.row-body [data-act="addphone"]');
+    eq(ev("byId('p').otherPhones.length"), 1);
+    T.click('.row-body [data-act="mainphone"]');
+    eq([ev("byId('p').phone"), ev("byId('p').otherPhones")], ["+91 98765 43210", [{ n: "215-555-0730", label: "Previous main" }]]);
+    T.click('.row-body [data-act="delphone"]');
+    eq(ev("'otherPhones' in byId('p')"), false);
+    T.click('[data-act="undophone"]');
+    eq(ev("byId('p').otherPhones.length"), 1);
+  });
+
+  test("other numbers survive CSV, full backup and a sync conflict", async function () {
+    var s = FNFake.makeState(0, 1);
+    s.contacts.push(Object.assign(FNFake.makeContacts(1, 940)[0], { id: "n", name: "Csv Numbers", phone: "215-555-0740",
+      otherPhones: [{ n: "+91 98765 43210", label: "India" }, { n: "+44 7700 900123", label: "WhatsApp · UK" }] }));
+    await boot(s, { ver: "x" });
+    eq(ev("parseCSV(csvString())[0].otherPhones"), [{ label: "India", n: "+91 98765 43210" }, { label: "WhatsApp · UK", n: "+44 7700 900123" }]);
+    var before = ev("JSON.stringify(state)");
+    ev("applyRestored(parseBackup(backupString()))");
+    eq(ev("JSON.stringify(state)"), before);
+    var base = { id: "z", name: "Z", tier: "Middle", phone: "215-555-0750", interactions: [], tierLog: [] };
+    var a = Object.assign({}, base, { otherPhones: [{ n: "+91 98765 43210", label: "India" }], updatedAt: "2026-11-10T00:00:00Z" });
+    var b = Object.assign({}, base, { otherPhones: [{ n: "+44 7700 900123", label: "UK" }], updatedAt: "2026-11-09T00:00:00Z" });
+    var out = ev("FNSync.merge(" + JSON.stringify({ contacts: [a], deleted: [] }) + "," + JSON.stringify({ contacts: [b], deleted: [] }) + ", '2026-11-01T00:00:00Z').contacts[0]");
+    eq(out.otherPhones.map(function (p) { return p.n; }), ["+91 98765 43210", "+44 7700 900123"]);
   });
 
   test("Penn only is remembered between opens", async function () {

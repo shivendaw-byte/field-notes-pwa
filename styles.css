@@ -7,6 +7,8 @@
   --muted: #a8a29e;
   --dim: #78716c;
   --faint: #57534e;
+  --diehard: #f472b6;
+  --dawg: #2dd4bf;
   --close: #fbbf24;
   --middle: #fb923c;
   --acq: #a8a29e;
@@ -86,6 +88,8 @@ label.f { display: block; font-size: 10.5px; text-transform: uppercase; letter-s
 }
 .chip:hover { border-color: var(--dim); color: var(--muted); }
 .chip.on { border-color: transparent; }
+.chip.on[data-t="Die-hard"]     { background: rgba(244,114,182,.18); color: var(--diehard); }
+.chip.on[data-t="Dawg"]         { background: rgba(45,212,191,.16); color: var(--dawg); }
 .chip.on[data-t="Close"]        { background: rgba(251,191,36,.16); color: var(--close); }
 .chip.on[data-t="Middle"]       { background: rgba(251,146,60,.16); color: var(--middle); }
 .chip.on[data-t="Acquaintance"] { background: rgba(168,162,158,.18); color: #d6d3d1; }
@@ -139,6 +143,8 @@ label.f { display: block; font-size: 10.5px; text-transform: uppercase; letter-s
 
 /* ---------- badges ---------- */
 .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 5px; font-size: 11px; font-weight: 500; }
+.badge[data-t="Die-hard"]     { background: rgba(244,114,182,.16); color: var(--diehard); }
+.badge[data-t="Dawg"]         { background: rgba(45,212,191,.14); color: var(--dawg); }
 .badge[data-t="Close"]        { background: rgba(251,191,36,.14); color: var(--close); }
 .badge[data-t="Middle"]       { background: rgba(251,146,60,.14); color: var(--middle); }
 .badge[data-t="Acquaintance"] { background: rgba(168,162,158,.15); color: #d6d3d1; }
@@ -560,6 +566,8 @@ details.more > summary::-webkit-details-marker { display: none; }
 .ball { flex: 0 0 104px; color: var(--muted); }
 .balbar { flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,.06); overflow: hidden; }
 .balbar i { display: block; height: 100%; border-radius: 4px; }
+.balbar i.t-die-hard { background: var(--diehard); }
+.balbar i.t-dawg { background: var(--dawg); }
 .balbar i.t-close { background: var(--close); }
 .balbar i.t-middle { background: var(--middle); }
 .balbar i.t-acquaintance { background: var(--acq); }
@@ -591,3 +599,15 @@ h3 .tag.pn { font-size: 12px; vertical-align: 2px; margin-left: 6px; }
 .tag.fam { background: rgba(167,139,250,.18); color: #ddd6fe; border: 1px solid rgba(167,139,250,.4); font-weight: 600; }
 .chip.famchip.on { background: rgba(167,139,250,.24); border-color: rgba(167,139,250,.55); color: #ede9fe; }
 .filter.famfilter.on { border-color: rgba(167,139,250,.6); }
+
+/* ---- v9.13: several numbers per person ---- */
+.phonerow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px;
+  padding: 8px 0; border-bottom: 1px solid var(--surface-2); }
+.phonerow:last-of-type { border-bottom: none; }
+.pn-text { display: flex; flex-direction: column; min-width: 0; }
+.pn-label { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
+.pn-num { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 14px; overflow-wrap: anywhere; }
+.pn-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.pn-acts .btn-ghost.sm { margin: 0; }
+/* Tap targets: at least 40px, whatever the font renders at. */
+.chip, .filter { min-height: 40px; }

@@ -36,7 +36,7 @@ One entry per release. Newest last.
 - Shipped: first-run "Start with one person" card; phone, email and passphrase boxes full height; Call and Email as proper buttons; accessible names on every input and pressed state on chips; backup reminder moved below the capture box and now saves a full backup; fixed the dead "Back to settings" button on Trends; README rewritten; CHANGELOG added.
 - Tests: 51 of 51 pass, including new first-run and accessibility checks (every field named, every control at least 40px tall).
 - Update path, tested for real with a service worker on a local server and 955 fake people:
-  - v9.3 installed -> v9.8 files swapped in -> one reopen: the app reloaded itself, showed "Updated to v9.12", data identical, rollback copy of all 955 kept, old cache removed.
+  - v9.3 installed -> v9.8 files swapped in -> one reopen: the app reloaded itself, showed "Updated to v9.13", data identical, rollback copy of all 955 kept, old cache removed.
   - v9.7 installed -> v9.8 swapped in -> app resumed without a page load (as an installed app does): same result.
 - Never-homework review: nothing new is required anywhere. Capture needs a name only. Promises, tags, tier and potential are optional. Break prompts and the "further out" list appear only when they have someone to show and never raise the reminder card. The only recurring ask left is the 30-day backup reminder, kept on purpose because the data lives on one device (it no longer sits above the capture box).
 - Deploy v9.8: commit `a159b91`. Both production sites confirmed on `APP_VERSION 9.8`, cache `field-notes-v27`; every deployed file matches the repo byte for byte.
@@ -59,7 +59,12 @@ One entry per release. Newest last.
 - Shipped: sticky "Save as Penn" in the sort queue (default on, remembered); tier buttons, Penn and Family at the top of the sort card with details folded; sort card first on the Add tab while anyone is waiting, no keyboard; "Sort these one by one" (Just imported), Select -> "Sort one by one", and "Add the Penn people and sort them one by one" (import), all with undo; Back restores the School it set; Penn and Family moved under the tier buttons in the open row.
 - Tests: 80 of 80 pass.
 
+## v9.13 — Die-hard and Dawg, several numbers, merge (2026-12-04)
+- Shipped: Die-hard (0) and Dawg (0.5) sections above Close, with reminders; tier badge colours fixed; several numbers per person with country labels, Call and WhatsApp per number, add / make main / remove with undo; merge keeps every number; Select -> Merge into one; "Sam Lee India" / "Sam Lee WhatsApp" matched to Sam Lee; contacts-file import keeps all numbers; sync keeps both devices' numbers; CSV otherPhones column.
+- Tests: 89 of 89 pass.
+- Calendar: read the main calendar (July 2025 to today, 4,544 events) and the Meals calendar, counted people named in titles or on small invites by separate days. 77 people on 2+ days, 20 on 3+. Saved to `Desktop/field-notes-calendar-people-2026-12-03.csv`, not in the repo.
+
 ## Where things stand
-- Live version: **9.12** on https://field-notes-two-blond.vercel.app and https://field-notes-pwa-gules.vercel.app.
-- On your phone: open the app once. It reloads itself and shows "Updated to v9.12". Check the bottom of the Add tab.
+- Live version: **9.13** on https://field-notes-two-blond.vercel.app and https://field-notes-pwa-gules.vercel.app.
+- On your phone: open the app once. It reloads itself and shows "Updated to v9.13". Check the bottom of the Add tab.
 - Open: real Upstash sync test (DECISIONS.md 11). Suggested: delete the Vercel project you do not use (DECISIONS.md 1).

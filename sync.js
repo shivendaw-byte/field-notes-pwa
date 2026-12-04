@@ -147,6 +147,13 @@
     if (lf && !wf) out.followUp = lf;
     else if (lf && lf !== wf && wf.indexOf(lf) === -1) out.followUp = wf + " / " + lf;
     FILL.forEach(function (k) { if (!out[k] && loser[k]) out[k] = loser[k]; });
+    // Numbers: anything the other device had is kept as an extra number.
+    function key(n) { var d = String(n || "").replace(/\D/g, ""); return d.length >= 7 ? d.slice(-10) : ""; }
+    var have = {};
+    [out.phone].concat((out.otherPhones || []).map(function (p) { return p.n; })).forEach(function (n) { if (key(n)) have[key(n)] = 1; });
+    var extra = (loser.phone ? [{ n: loser.phone, label: "Other" }] : []).concat(loser.otherPhones || [])
+      .filter(function (p) { var k = key(p.n); if (!k || have[k]) return false; have[k] = 1; return true; });
+    if (extra.length) out.otherPhones = (out.otherPhones || []).concat(extra);
     return out;
   }
 

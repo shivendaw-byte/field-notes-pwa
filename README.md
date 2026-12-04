@@ -8,7 +8,7 @@ The idea behind it: a contact list tells you who you know. Field Notes tells you
 
 **Add someone.** Add tab, type `Sam Lee at Geography Club`, press Enter. The name is saved, "Met at Geography Club" goes in the notes, and the box is ready for the next person. A name alone is a complete entry. Tier, potential and everything else are optional, one tap each on the card that appears.
 
-**Tiers** are about closeness: Close, Middle, Acquaintance, Networking. New people start as Acquaintance.
+**Tiers** are about closeness: Die-hard (0°), Dawg (0.5°), Close (1°), Middle (2°), Acquaintance (3°), and Networking for a different purpose. New people start as Acquaintance.
 
 **Potential to deepen** (Low, Some, Moderate, Strong, Rare) is the rating that drives everything else. Unrated and Low people never appear in any prompt.
 
@@ -23,6 +23,10 @@ The idea behind it: a contact list tells you who you know. Field Notes tells you
 **Penn** is saved in the School field. Everyone whose company, school, email or name says Penn (University of Pennsylvania, UPenn, Wharton, Perelman, any upenn.edu address) gets a Penn badge automatically; Penn State and lookalikes do not. Open a person and tap "From Penn" to override. The Add card has a "From Penn" toggle that starts on, remembers when you turn it off, and switches on by itself when you type Penn. "Penn only" above any list shows just Penn people, in any tier.
 
 **Family.** A mark you set yourself: open a person, the card after adding, or the sort queue, and tap Family; or Select -> + Family for several. Family has its own list next to the tiers and its own badge, and does not change anyone's tier. It is never guessed from names, because phone names like "Sam Lee Mom" usually mean a friend's mother.
+
+**Several numbers.** Open a person: every number is listed with Call and WhatsApp. "+ Add another number" adds one (start an international number with + and the country code), "Make main" swaps it to the top. Numbers are labelled by country automatically.
+
+**Merging two contacts.** If someone is saved twice (a US number and a WhatsApp or international one), Select both -> "Merge into one". The closest tier is kept, every number, note and logged conversation is combined, and there is Undo. "Sam Lee India" and "Sam Lee WhatsApp" are recognised as Sam Lee automatically on the Duplicates screen and when importing.
 
 **Duplicates.** Settings -> Clean up -> Duplicates lists anyone saved more than once. Merging keeps the closest tier, all notes and all logged conversations, and has Undo. Two records count as the same person when they share a full name, an email, or first and last name (with no conflicting middle name), or a phone number plus the same first name. A shared number alone never merges people, so family members on one line stay separate.
 

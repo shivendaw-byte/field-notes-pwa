@@ -1,5 +1,16 @@
 # Changelog
 
+## 9.13 — 2026-12-04 — Die-hard and Dawg, several numbers, merge
+- Two new sections above Close: Die-hard (0°) and Dawg (0.5°). The friendship circles are now 0, 0.5, 1, 2, 3, plus Networking. Both get reminders, with shorter windows than Close.
+- Tier badges are coloured again (the colours never applied before).
+- A person can keep several numbers: the main one plus others labelled by country (+91 -> India, +44 -> UK) or by type. Each number has Call and WhatsApp buttons, Make main, and remove with undo. "+ Add another number" on any open contact.
+- Merging never drops a number: the other copy's numbers are kept as extra numbers.
+- Select -> "Merge into one" merges any two or more people you pick, with undo.
+- "Sam Lee India" or "Sam Lee WhatsApp" is recognised as Sam Lee (import, Duplicates screen); after merging, the plain name is kept. A trailing number is not treated as a label.
+- Contacts-file import keeps every number on a card instead of only the first.
+- Sync keeps both devices' extra numbers on a conflict. CSV has an otherPhones column.
+- Chips and filters are at least 40px tall.
+
 ## 9.12 — 2026-11-19 — faster sorting
 - Sort queue: "Save as Penn" is a setting that stays on from person to person (and after closing the app) until you turn it off. Each person you save gets School: Penn.
 - Sort queue: the tier buttons ("Save as") sit right under the name, next to Save as Penn and Family. One tap saves and shows the next person. Company, school, phone and the rest are folded under "Edit details".

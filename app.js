@@ -8,7 +8,10 @@
   /* ============================================================
      Constants
      ============================================================ */
-  var TIERS = ["Close", "Middle", "Acquaintance", "Networking"];
+  /* Closest first. Die-hard (0) and Dawg (0.5) sit above Close (1); the five
+     friendship circles are 0, 0.5, 1, 2, 3. Networking is a different purpose. */
+  var TIERS = ["Die-hard", "Dawg", "Close", "Middle", "Acquaintance", "Networking"];
+  var TRACKED_TIERS = { "Die-hard": 1, "Dawg": 1, "Close": 1, "Middle": 1 };
   /* Five levels: Rare and Low are the extremes, with three usable steps between
      so "Some" stops absorbing everything ambiguous. Existing Some ratings are
      deliberately left alone — nothing silently rewrites a judgement you made. */
@@ -33,7 +36,7 @@
   var NOTE_TRIGGERS = ["role", "quality", "outreach"];
 
   /* How long before someone counts as going cold. Reminders (the card on open
-     and the Reach count) are for Close and Middle only — see tracked(). The
+     and the Reach count) are for Die-hard, Dawg, Close and Middle only — see tracked(). The
      Acquaintance and Networking rows here only feed a folded "further out"
      list on the Reach tab, so the 800-odd people in those tiers never nag.
 
@@ -43,6 +46,8 @@
   /* Days before someone becomes an opportunity, by tier and by how much
      potential you gave them. Higher potential surfaces sooner. */
   var COLD_TABLE = {
+    "Die-hard":   { Rare: 10,  Strong: 14,  Moderate: 18,  Some: 21  },
+    Dawg:         { Rare: 12,  Strong: 18,  Moderate: 24,  Some: 28  },
     Close:        { Rare: 14,  Strong: 21,  Moderate: 28,  Some: 35  },
     Middle:       { Rare: 40,  Strong: 60,  Moderate: 75,  Some: 90  },
     Acquaintance: { Rare: 60,  Strong: 100, Moderate: 125, Some: 150 },
@@ -61,8 +66,8 @@
   };
   /* Close, Middle and Acquaintance are degrees of closeness. Networking is a
      different purpose entirely, so it gets a connector rather than a degree. */
-  var TIER_SYMBOL = { Close: "1\u00B0", Middle: "2\u00B0", Acquaintance: "3\u00B0", Networking: "\u21C4" };
-  var TIER_EMOJI  = { Close: "\uD83D\uDC9B", Middle: "\uD83C\uDF3F", Acquaintance: "\uD83D\uDC4B", Networking: "\uD83E\uDD1D" };
+  var TIER_SYMBOL = { "Die-hard": "0\u00B0", Dawg: "0.5\u00B0", Close: "1\u00B0", Middle: "2\u00B0", Acquaintance: "3\u00B0", Networking: "\u21C4" };
+  var TIER_EMOJI  = { "Die-hard": "\uD83D\uDD25", Dawg: "\uD83D\uDC36", Close: "\uD83D\uDC9B", Middle: "\uD83C\uDF3F", Acquaintance: "\uD83D\uDC4B", Networking: "\uD83E\uDD1D" };
 
   function setting(k, dflt) {
     return (state && state.settings && state.settings[k]) || dflt;
@@ -95,7 +100,7 @@
     return setting("showSub", "on") === "on" ? '<p class="sub">' + text + "</p>" : "";
   }
 
-  var APP_VERSION = "9.12";
+  var APP_VERSION = "9.13";
   /* Test mode exists only on a local dev server with ?fntest=1. It uses its
      own storage key so the test suite can never read or write real contacts. */
   var TEST = /[?&]fntest=1/.test(location.search) &&
@@ -125,6 +130,7 @@
   var qFamily = false;        // Family toggle on the Add card; resets after each save
   var lastMark = null;        // undo for Select -> + Penn / + Family
   var lastQueued = null;      // undo for "Sort one by one"
+  var lastPhone = null;       // undo for removing a number
   var pennOnly = false;       // "Penn only" filter on the contact lists
   var lastAdded = null;       // id of the person just captured, for the follow-up card
   var dupeOk = "";            // name the user confirmed adding twice
@@ -444,9 +450,64 @@
       '" aria-label="Potential ' + found.lvl + ' of ' + POT_STEPS + '">' + bars + "</span>";
   }
   function tierBadge(t) {
-    return '<span class="badge t-' + t.toLowerCase() + '" title="' + t + '">' + tierLabel(t) + "</span>";
+    // data-t is what the stylesheet colours by; the class alone left badges grey.
+    return '<span class="badge t-' + t.toLowerCase() + '" data-t="' + t + '" title="' + t + '">' + tierLabel(t) + "</span>";
   }
   function digits(s) { return String(s || "").replace(/[^\d+]/g, ""); }
+
+  /* ---------- several numbers per person ----------
+     c.phone is the main number. Any others (an Indian or UK number, a
+     WhatsApp-only number) live in c.otherPhones as [{ n, label }]. */
+  var COUNTRY = {
+    "1": "US/Canada", "7": "Russia/Kazakhstan", "20": "Egypt", "27": "South Africa", "30": "Greece", "31": "Netherlands",
+    "32": "Belgium", "33": "France", "34": "Spain", "39": "Italy", "41": "Switzerland", "44": "UK", "45": "Denmark",
+    "46": "Sweden", "47": "Norway", "48": "Poland", "49": "Germany", "51": "Peru", "52": "Mexico", "54": "Argentina",
+    "55": "Brazil", "56": "Chile", "57": "Colombia", "58": "Venezuela", "60": "Malaysia", "61": "Australia",
+    "62": "Indonesia", "63": "Philippines", "64": "New Zealand", "65": "Singapore", "66": "Thailand", "81": "Japan",
+    "82": "South Korea", "84": "Vietnam", "86": "China", "90": "Turkey", "91": "India", "92": "Pakistan",
+    "94": "Sri Lanka", "98": "Iran", "212": "Morocco", "233": "Ghana", "234": "Nigeria", "254": "Kenya",
+    "255": "Tanzania", "256": "Uganda", "263": "Zimbabwe", "351": "Portugal", "353": "Ireland", "358": "Finland",
+    "380": "Ukraine", "420": "Czechia", "852": "Hong Kong", "853": "Macau", "880": "Bangladesh", "886": "Taiwan",
+    "961": "Lebanon", "962": "Jordan", "965": "Kuwait", "966": "Saudi Arabia", "968": "Oman", "971": "UAE",
+    "972": "Israel", "973": "Bahrain", "974": "Qatar", "977": "Nepal"
+  };
+  /* Last 10 digits: the same number written "+1 (215) 555-0100", "215.555.0100"
+     or "2155550100" compares equal. */
+  function phoneKey(p) {
+    var d = String(p || "").replace(/\D/g, "");
+    return d.length >= 7 ? d.slice(-10) : "";
+  }
+  function intlDigits(p) {
+    var s = String(p || "").trim().replace(/[\s().-]/g, "");
+    if (s.charAt(0) === "+") return s.slice(1).replace(/\D/g, "");
+    if (/^00/.test(s)) return s.slice(2).replace(/\D/g, "");
+    return "";
+  }
+  function countryOf(p) {
+    var d = intlDigits(p);
+    if (!d) return "";
+    for (var len = 3; len >= 1; len--) if (COUNTRY[d.slice(0, len)]) return COUNTRY[d.slice(0, len)];
+    return "International";
+  }
+  function phoneLabel(p, name) {
+    var country = countryOf(p);
+    if (country === "US/Canada") country = "";
+    if (/whats\s?app|(^|\s)wa(\s|$)/i.test(name || "")) return country ? "WhatsApp · " + country : "WhatsApp";
+    return country || "Other";
+  }
+  /* wa.me wants the full international number with no plus. A 10-digit
+     number written without a country code is taken as US. */
+  function waLink(p) {
+    var d = intlDigits(p);
+    if (!d) {
+      d = String(p || "").replace(/\D/g, "");
+      if (d.length === 10) d = "1" + d;
+    }
+    return d.length >= 8 ? "https://wa.me/" + d : "";
+  }
+  function allPhones(c) {
+    return [c.phone].concat((c.otherPhones || []).map(function (x) { return x.n; })).filter(Boolean);
+  }
 
   function activeTriggers(text) {
     var low = (text || "").toLowerCase();
@@ -597,13 +658,31 @@
         '<div class="field"><label class="f">Something I said I would do <span class="n">optional</span></label>' +
           '<input type="text" value="' + esc(c.followUp || "") + '" data-act="setfollow" data-id="' + c.id +
           '" placeholder="e.g. send her the article" autocomplete="off"></div>' +
-        ((c.phone || c.email) ? '<div class="field" style="display:flex;gap:14px;flex-wrap:wrap">' +
-          (c.phone ? '<a class="contactlink" href="tel:' + esc(digits(c.phone)) + '">Call</a>' : "") +
-          (c.email ? '<a class="contactlink" href="mailto:' + esc(c.email) + '">Email</a>' : "") +
-        "</div>" : "") +
+        phonesHTML(c) +
+        (c.email ? '<div class="field"><a class="contactlink" href="mailto:' + esc(c.email) + '">Email</a></div>' : "") +
         historyHTML(c) +
         '<div class="field"><button class="btn-danger" data-act="delete" data-id="' + c.id + '">Delete contact</button></div>' +
       "</div>") + "</div>";
+  }
+
+  function phoneRowHTML(c, n, label, i) {
+    var wa = waLink(n);
+    return '<div class="phonerow"><span class="pn-text"><span class="pn-label">' + esc(label) + "</span>" +
+        '<span class="pn-num">' + esc(n) + "</span></span>" +
+      '<span class="pn-acts"><a class="contactlink" href="tel:' + esc(digits(n)) + '">Call</a>' +
+        (wa ? '<a class="contactlink" href="' + esc(wa) + '" target="_blank" rel="noopener">WhatsApp</a>' : "") +
+        (i >= 0
+          ? '<button class="btn-ghost sm" data-act="mainphone" data-id="' + c.id + '" data-val="' + i + '">Make main</button>' +
+            '<button class="btn-ghost sm" data-act="delphone" data-id="' + c.id + '" data-val="' + i + '" aria-label="Remove ' + esc(label) + ' number">×</button>'
+          : "") +
+      "</span></div>";
+  }
+  function phonesHTML(c) {
+    var others = c.otherPhones || [];
+    return '<div class="field"><label class="f">Numbers' + (others.length ? ' <span class="n">' + (others.length + (c.phone ? 1 : 0)) + "</span>" : "") + "</label>" +
+      (c.phone ? phoneRowHTML(c, c.phone, "Main", -1) : "") +
+      others.map(function (p, i) { return phoneRowHTML(c, p.n, p.label || "Other", i); }).join("") +
+      '<button class="btn-ghost sm" data-act="addphone" data-id="' + c.id + '">+ Add another number</button></div>';
   }
 
   /* The two marks, side by side, on every place a person can be edited:
@@ -653,7 +732,7 @@
   function onboardingHTML() {
     if (state.settings.onboarded || !state.contacts.length) return "";
     var pending = state.contacts.filter(function (c) { return c.pending; }).length;
-    var closeN = state.contacts.filter(function (c) { return c.tier === "Close" && !c.pending; }).length;
+    var closeN = state.contacts.filter(function (c) { return (c.tier === "Close" || c.tier === "Dawg" || c.tier === "Die-hard") && !c.pending; }).length;
     var exported = !!state.settings.lastExport;
     function step(done, label, btn) {
       return '<li class="' + (done ? "done" : "") + '"><span class="tick">' + (done ? "✓" : "○") + "</span>" +
@@ -876,7 +955,9 @@
             }).join("") + '<button class="chip" data-act="seltag">+ Tag</button>' +
               '<button class="chip pennchip" data-act="selmark" data-val="penn">+ Penn</button>' +
               '<button class="chip famchip" data-act="selmark" data-val="family">+ Family</button>' +
-              '<button class="chip" data-act="selsort">Sort one by one</button>' + "</div></div>"
+              '<button class="chip" data-act="selsort">Sort one by one</button>' +
+              (Object.keys(selected).length >= 2 ? '<button class="chip" data-act="selmerge">Merge into one</button>' : "") +
+              "</div></div>"
         : "");
   }
 
@@ -1039,7 +1120,7 @@
     var cut = addDays(t, -90);
     return active.map(function (c) {
       var recent = (c.interactions || []).filter(function (d) { return d >= cut; }).length;
-      var score = recent * 2 + (c.tier === "Close" ? 3 : c.tier === "Middle" ? 1 : 0);
+      var score = recent * 2 + ({ "Die-hard": 5, Dawg: 4, Close: 3, Middle: 1 }[c.tier] || 0);
       return { c: c, score: score };
     }).filter(function (x) { return x.score > 0 && x.c.lastContact !== t; })
       .sort(function (a, b) { return b.score - a.score || (a.c.name || "").localeCompare(b.c.name || ""); })
@@ -1048,7 +1129,7 @@
 
   /* Reconnect is framed as opportunity, not debt: it only ever lists people you
      yourself rated as worth deepening, ordered by that rating. */
-  function tracked(c) { return c.tier === "Close" || c.tier === "Middle"; }
+  function tracked(c) { return !!TRACKED_TIERS[c.tier]; }
 
   /* Overdue and rated worth deepening. `trackedOnly` true gives Close and
      Middle (the people reminders are about); false gives everyone else. */
@@ -1223,9 +1304,9 @@
           '<strong>Potential to deepen</strong>. Only Some, Moderate, Strong and Rare ever appear here — ' +
           'that rating is what makes this more than a contact list.</p></div>')
         : list.length
-          ? '<h3 class="logsec">Close and Middle <span class="n">' + list.length + "</span></h3>" +
+          ? '<h3 class="logsec">Your closest <span class="n">' + list.length + "</span></h3>" +
             '<div class="loglist">' + list.map(reachRowHTML).join("") + "</div>"
-          : '<div class="card ok-card"><h3>All current</h3><p class="note">Everyone in Close and Middle that you ' +
+          : '<div class="card ok-card"><h3>All current</h3><p class="note">Everyone from Die-hard to Middle that you ' +
             "rated worth deepening was logged recently.</p></div>") +
 
       (further.length
@@ -1346,8 +1427,7 @@
         "</div></div>" +
         '<p class="hint">' + SYMBOLS.tiering + " Tiering &nbsp; " + SYMBOLS.log + " Log &nbsp; " +
           SYMBOLS.past + " Past &nbsp; " + SYMBOLS.reconnect + " Reach &nbsp; " + SYMBOLS.add + " Add<br>" +
-          TIER_SYMBOL.Close + " Close &nbsp; " + TIER_SYMBOL.Middle + " Middle &nbsp; " +
-          TIER_SYMBOL.Acquaintance + " Acquaintance &nbsp; " + TIER_SYMBOL.Networking + " Networking</p>" +
+          TIERS.map(function (t) { return TIER_SYMBOL[t] + " " + t; }).join(" &nbsp; ") + "</p>" +
       "</div>" +
 
       '<div class="card"><h3>Backup</h3>' +
@@ -1388,16 +1468,32 @@
        - a phone number in common AND the same first name, or one first name
          is the start of the other ("Sam" / "Sammy"), or one has no name.
          A shared number alone is not enough, and neither is a shared last
-         name: siblings and parents share both. */
+         name: siblings and parents share both.
+       - the same first and last name once a trailing label is dropped:
+         "Sam Lee India", "Sam Lee WhatsApp" = "Sam Lee". A trailing number
+         is not a label: "Guest 1" and "Guest 2" are different people. */
   function nameWords(s) {
     var t = String(s || "");
     try { t = t.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); } catch (e) {}
     return t.toLowerCase().split(/[^a-z0-9']+/).map(function (w) { return w.replace(/'/g, ""); })
       .filter(function (w) { return w.length > 0; });
   }
+  /* Words phones add after a name to tell two numbers apart. Kept short on
+     purpose: names that are also surnames (Jordan, Holland, Israel) are left
+     out, so "Sam Jordan" is never read as "Sam" with a label. */
+  var NAME_LABEL_RE = new RegExp("^(?:whatsapp|wa|intl|international|overseas|abroad|old|new|alt|2nd|usa|uk|" +
+    "india|china|france|spain|mexico|uae|dubai|singapore|korea|japan|germany|kenya|australia|brazil|canada|" +
+    "london|pakistan|bangladesh|nigeria|italy|taiwan|vietnam|philippines|hk|sg|peru|saudi|qatar|ghana|egypt|" +
+    "nepal|thailand|malaysia|indonesia|portugal|switzerland|sweden|norway|denmark|netherlands|belgium|greece|" +
+    "poland|argentina|chile|colombia)$");
+  function baseWords(name) {
+    var w = nameWords(name);
+    while (w.length > 2 && NAME_LABEL_RE.test(w[w.length - 1])) w.pop();
+    return w;
+  }
   function phonesOf(c) {
-    return (c._phones || [c.phone]).map(function (p) { return digits(p).replace(/\D/g, "").slice(-10); })
-      .filter(function (p) { return p.length >= 7; });
+    return (c._phones || [c.phone]).concat((c.otherPhones || []).map(function (x) { return x.n; }))
+      .map(phoneKey).filter(Boolean);
   }
   function emailsOf(c) {
     return (c._emails || [c.email]).map(function (e) { return String(e || "").toLowerCase().trim(); })
@@ -1407,6 +1503,11 @@
     var keys = [], n = normName(c.name), w = nameWords(c.name);
     if (n) keys.push("n:" + n);
     if (w.length >= 2) keys.push("fl:" + w[0] + "|" + w[w.length - 1]);
+    var b = baseWords(c.name);
+    if (b.length >= 2 && b.length < w.length) {
+      keys.push("n:" + normName(b.join("")));
+      keys.push("fl:" + b[0] + "|" + b[b.length - 1]);
+    }
     emailsOf(c).forEach(function (e) { keys.push("e:" + e); });
     phonesOf(c).forEach(function (p) { keys.push("p:" + p); });
     return keys;
@@ -1423,6 +1524,9 @@
       var ma = wa.slice(1, -1).join(" "), mb = wb.slice(1, -1).join(" ");
       if (!ma || !mb || ma === mb || ma.indexOf(mb) === 0 || mb.indexOf(ma) === 0) return true;
     }
+    // "Sam Lee India" = "Sam Lee": a label was dropped and two or more words remain.
+    var ba = baseWords(a.name), bb = baseWords(b.name);
+    if (ba.length >= 2 && (ba.length < wa.length || bb.length < wb.length) && ba.join(" ") === bb.join(" ")) return true;
     if (overlap(phonesOf(a), phonesOf(b))) {
       if (!wa.length || !wb.length) return true;
       var fa = wa[0], fb = wb[0];
@@ -1461,6 +1565,17 @@
     FILL_FIELDS.forEach(function (k) {
       if (!String(into[k] || "").trim() && String(from[k] || "").trim()) set(k, from[k]);
     });
+    // Every number the other copy had and this one does not is kept, labelled.
+    var have = allPhones(into).map(phoneKey), extra = [];
+    var fromLabels = {};
+    (from.otherPhones || []).forEach(function (p) { fromLabels[phoneKey(p.n)] = p.label; });
+    [from.phone].concat(from._phones || [], (from.otherPhones || []).map(function (p) { return p.n; })).forEach(function (n) {
+      var k = phoneKey(n);
+      if (!k || have.indexOf(k) !== -1) return;
+      have.push(k);
+      extra.push({ n: String(n).trim(), label: fromLabels[k] || phoneLabel(n, from.name) });
+    });
+    if (extra.length) set("otherPhones", (into.otherPhones || []).concat(extra));
     // A Penn address is worth more than whatever email was there, but only
     // when the existing one is not already a Penn address.
     if (pennMail(from.email) && !pennMail(into.email) && into.email && into.email !== from.email) {
@@ -1504,7 +1619,7 @@
   }
 
   /* ---------- duplicates already in the app ---------- */
-  var TIER_RANK = { Close: 4, Middle: 3, Acquaintance: 2, Networking: 1 };
+  var TIER_RANK = { "Die-hard": 6, Dawg: 5, Close: 4, Middle: 3, Acquaintance: 2, Networking: 1 };
   function keeperOf(group) {
     function filled(c) { return ["company", "school", "location", "phone", "email", "notes"].filter(function (k) { return (c[k] || "").trim(); }).length; }
     return group.slice().sort(function (a, b) {
@@ -1544,6 +1659,12 @@
         state.deleted.push({ id: c.id, at: nowISO() });
         n++;
       });
+      // "Sam Lee India" merged with "Sam Lee" is called "Sam Lee".
+      var kb = baseWords(keep.name).join(" ");
+      var plain = g.filter(function (c) {
+        return nameWords(c.name).join(" ") === kb && baseWords(c.name).length === nameWords(c.name).length;
+      })[0];
+      if (plain && plain !== keep && kb !== nameWords(keep.name).join(" ")) keep.name = plain.name;
       touch(keep);
     });
     state.contacts = state.contacts.filter(function (c) { return !gone[c.id]; });
@@ -1608,7 +1729,7 @@
           (pennNew ? "The " + pennNew + " from Penn (by email, name or company) get School: Penn. " : "") +
           (newRows.length ? (newRows.length - keepN) + " go to Acquaintance" + (keepN ? " \u00b7 " + keepN + " keep the tier from the file" : "") + ". " : "") +
           (dupes ? dupes + " already here" + (P.dupeMode === "skip" ? ", left as they are. "
-              : fills ? ": " + fills + " get empty fields filled in. Nothing you typed and no tier changes. " : ", nothing new to add. ") : "") +
+              : fills ? ": " + fills + " get missing details added (empty fields, extra numbers). Nothing you typed and no tier changes. " : ", nothing new to add. ") : "") +
           "Nobody is added twice.</p>" +
         (splitPenn
           ? '<div class="field"><button class="btn" data-act="pvquickpenn">Add the ' + pennNew + " Penn " + (pennNew === 1 ? "person" : "people") + "</button></div>" +
@@ -1701,7 +1822,7 @@
       (c.interactions || []).forEach(function (dt) { if (monthKey(dt) === key) logged++; });
     });
 
-    var rank = { Acquaintance: 0, Networking: 0, Middle: 1, Close: 2 };
+    var rank = { Acquaintance: 0, Networking: 0, Middle: 1, Close: 2, Dawg: 3, "Die-hard": 4 };
     var deepened = moves.filter(function (m) { return rank[m.to] > rank[m.from]; });
     return {
       key: key,
@@ -1795,7 +1916,7 @@
           mo.rising.map(function (x) { return personRow(x.c, x.n + " recent conversations"); }).join("") + "</div>"
         : "") +
       (mo.fading.length
-        ? '<h3 class="logsec">Gone quiet</h3><p class="hint" style="margin-top:-4px">Close or Middle, talked regularly before, nothing in 45 days.</p><div class="loglist">' +
+        ? '<h3 class="logsec">Gone quiet</h3><p class="hint" style="margin-top:-4px">Middle or closer, talked regularly before, nothing in 45 days.</p><div class="loglist">' +
           mo.fading.map(function (x) { return personRow(x.c, whyNow(x.c)); }).join("") + "</div>"
         : "") +
 
@@ -2525,6 +2646,62 @@
         toast("Merged " + all.length + " groups", "Undo", "undomerge");
         break;
       }
+      case "selmerge": {
+        // Two or more people you picked are one person: an Indian number saved
+        // as a separate contact, a WhatsApp-only entry, an old card.
+        var mgIds = Object.keys(selected);
+        if (mgIds.length < 2) { toast("Pick at least two people to merge"); break; }
+        var mg = mgIds.map(byId).filter(Boolean);
+        var mgKeep = keeperOf(mg);
+        if (!confirm("Merge " + mg.length + " into one person?\n\nKept: " + mgKeep.name + " (" + mgKeep.tier + "). " +
+                     "Every number, note and logged conversation from the others is added to it. You get one undo.")) break;
+        selected = {}; selectMode = false;
+        mergeGroups([mg]);
+        toast("Merged into " + byId(mgKeep.id).name, "Undo", "undomerge");
+        break;
+      }
+      case "addphone": {
+        if (!c) break;
+        var nn = prompt("Another number for " + (c.name || "this person") + ".\nFor a number outside the US, start with + and the country code (+91, +44 ...).", "");
+        if (nn === null) break;
+        nn = nn.trim();
+        if (!phoneKey(nn)) { toast("That does not look like a phone number"); break; }
+        if (allPhones(c).map(phoneKey).indexOf(phoneKey(nn)) !== -1) { toast("That number is already saved"); break; }
+        var nl = prompt("Label for " + nn, phoneLabel(nn, c.name));
+        if (nl === null) break;
+        if (!c.phone) c.phone = nn;
+        else c.otherPhones = (c.otherPhones || []).concat({ n: nn, label: (nl || "").trim() || "Other" });
+        touch(c); commit();
+        toast("Number added");
+        break;
+      }
+      case "mainphone": {
+        if (!c || !c.otherPhones || !c.otherPhones[val]) break;
+        var pick = c.otherPhones[val], was = c.phone;
+        c.otherPhones = c.otherPhones.slice();
+        if (was) c.otherPhones[val] = { n: was, label: phoneLabel(was, "") === "Other" ? "Previous main" : phoneLabel(was, "") };
+        else c.otherPhones.splice(val, 1);
+        c.phone = pick.n;
+        touch(c); commit();
+        toast(pick.label + " number is now the main one");
+        break;
+      }
+      case "delphone": {
+        if (!c || !c.otherPhones || !c.otherPhones[val]) break;
+        lastPhone = { id: c.id, list: c.otherPhones.slice() };
+        var gonePh = c.otherPhones[val];
+        c.otherPhones = c.otherPhones.filter(function (_, j) { return String(j) !== String(val); });
+        if (!c.otherPhones.length) delete c.otherPhones;
+        touch(c); commit();
+        toast("Removed " + gonePh.n, "Undo", "undophone");
+        break;
+      }
+      case "undophone": {
+        var up = lastPhone ? byId(lastPhone.id) : null;
+        if (up) { up.otherPhones = lastPhone.list; touch(up); commit(); toast("Number put back"); }
+        lastPhone = null;
+        break;
+      }
       case "undomerge": {
         if (!lastMerge) { toast("Nothing to undo"); break; }
         state.contacts = JSON.parse(lastMerge.contacts);
@@ -2927,6 +3104,15 @@
         followUp: row.followup || "",
         penn: /^(yes|y|true|1)$/i.test(row.penn || "") ? true : /^(no|n|false|0)$/i.test(row.penn || "") ? false : undefined,
         family: /^(yes|y|true|1)$/i.test(row.family || "") ? true : undefined,
+        // "India: +91 98765 43210; WhatsApp: +44 7700 900123"
+        otherPhones: (function () {
+          var list = (row.otherphones || "").split(";").map(function (x) {
+            x = x.trim();
+            var at = x.indexOf(": ");
+            return at > 0 ? { label: x.slice(0, at).trim(), n: x.slice(at + 2).trim() } : { label: "Other", n: x };
+          }).filter(function (p) { return phoneKey(p.n); });
+          return list.length ? list : undefined;
+        })(),
         company: row.company || row.organization || "",
         school: row.school || "",
         location: row.location || row.city || "",
@@ -2947,7 +3133,8 @@
   /* vCard 3.0/4.0 as phones and iCloud export it: long lines are folded onto
      the next line, Apple prefixes fields with "item1.", a card can have many
      phones and emails, and photos make the file huge. Photos are skipped.
-     Extra phones and emails are kept only for matching duplicates. */
+     The first number is the main one; the rest are kept as other numbers,
+     labelled by country (+91 -> India) or by the phone's own type. */
   function vUnescape(s) { return String(s || "").replace(/\\n/gi, " ").replace(/\\([,;:\\])/g, "$1").trim(); }
   function vParts(raw) {
     return String(raw || "").replace(/\\\\/g, "\u0002").replace(/\\;/g, "\u0001").split(";")
@@ -2958,13 +3145,14 @@
     var cards = unfolded.split(/END:VCARD/i), out = [];
     cards.forEach(function (card) {
       if (!/BEGIN:VCARD/i.test(card)) return;
-      var props = {};
+      var props = {}, telTypes = [];
       card.split("\n").forEach(function (line) {
         var m = /^(?:[A-Za-z0-9-]+\.)?([A-Za-z-]+)((?:;[^:]*)?):(.*)$/.exec(line);
         if (!m) return;
         var k = m[1].toUpperCase();
         if (k === "PHOTO" || k === "LOGO" || k === "SOUND" || k === "KEY") return;
         (props[k] = props[k] || []).push(m[3]);
+        if (k === "TEL") telTypes.push((m[2] || "").toUpperCase());
       });
       var name = vUnescape((props.FN || [""])[0]);
       if (!name && props.N) {
@@ -2974,15 +3162,28 @@
       name = name.replace(/\s+/g, " ").trim();
       if (!name) return;
       var emails = (props.EMAIL || []).map(function (e) { return vUnescape(e).replace(/^mailto:/i, "").toLowerCase(); }).filter(Boolean);
-      var phones = (props.TEL || []).map(function (t) { return vUnescape(t).replace(/^tel:/i, ""); }).filter(Boolean);
+      var phones = [], others = [], seenNum = {};
+      (props.TEL || []).forEach(function (t, i) {
+        var n = vUnescape(t).replace(/^tel:/i, "");
+        var key = phoneKey(n);
+        if (!n || (key && seenNum[key])) return;
+        if (key) seenNum[key] = 1;
+        phones.push(n);
+        if (phones.length === 1) return;
+        var label = phoneLabel(n, name), ty = telTypes[i] || "";
+        if (label === "Other") label = /HOME/.test(ty) ? "Home" : /WORK/.test(ty) ? "Work" : /CELL|IPHONE|MOBILE/.test(ty) ? "Mobile" : "Other";
+        others.push({ n: n, label: label });
+      });
       var penn = emails.filter(pennMail);
       var org = props.ORG ? vParts(props.ORG[0]).filter(Boolean).join(" \u00b7 ") : "";
-      out.push(blankContact({
+      var c = blankContact({
         name: name, tier: "Acquaintance", company: org,
         phone: phones[0] || "", email: penn[0] || emails[0] || "",
         notes: props.NOTE ? vUnescape(props.NOTE[0]) : "",
         pending: true, _phones: phones, _emails: emails
-      }));
+      });
+      if (others.length) c.otherPhones = others;
+      out.push(c);
     });
     return out;
   }
@@ -3097,6 +3298,7 @@
      snooze are never on this list. */
   function importable(c) {
     return { name: c.name, company: c.company, school: c.school, location: c.location, phone: c.phone,
+             _phones: c._phones, otherPhones: c.otherPhones,
              email: c.email, notes: c.notes, penn: c.penn, family: c.family, potential: c.potential,
              interactions: c.interactions, tierLog: c.tierLog };
   }
@@ -3134,7 +3336,7 @@
       moved.push({ id: c.id, tier: c.tier, pending: c.pending, tierSince: c.tierSince,
                    logLen: (c.tierLog || []).length, snoozedUntil: c.snoozedUntil });
       if (c.tier !== to) c.tierLog = (c.tierLog || []).concat({ date: today(), from: c.tier, to: to });
-      var offset = (n > 5 && (to === "Close" || to === "Middle")) ? Math.floor(i * 14 / n) : 0;
+      var offset = (n > 5 && TRACKED_TIERS[to]) ? Math.floor(i * 14 / n) : 0;
       c.tierSince = addDays(today(), offset);
       c.tier = to; c.pending = false; c.snoozedUntil = "";
       touch(c);
@@ -3239,7 +3441,7 @@
      every date you ever logged. */
   function csvString() {
     var cols = ["name", "tier", "potential", "penn", "family", "company", "school",
-                "location", "locationConfirmed", "lastContact", "notes", "followUp", "phone", "email",
+                "location", "locationConfirmed", "lastContact", "notes", "followUp", "phone", "otherPhones", "email",
                 "interactions", "tierchanges"];
     var lines = [cols.join(",")];
     state.contacts.forEach(function (c) {
@@ -3248,6 +3450,7 @@
         // Only your overrides are written; blank means "work it out from company/school".
         if (k === "penn") return c.penn === true ? "yes" : c.penn === false ? "no" : "";
         if (k === "family") return c.family === true ? "yes" : "";
+        if (k === "otherPhones") return csvCell((c.otherPhones || []).map(function (p) { return (p.label || "Other") + ": " + p.n; }).join("; "));
         if (k === "tierchanges") {
           return csvCell((c.tierLog || []).map(function (m) {
             return m.date + ">" + m.from + ">" + m.to;
