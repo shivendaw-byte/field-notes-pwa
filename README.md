@@ -22,6 +22,10 @@ The idea behind it: a contact list tells you who you know. Field Notes tells you
 
 **Penn** is saved in the School field. Everyone whose company, school, email or name says Penn (University of Pennsylvania, UPenn, Wharton, Perelman, any upenn.edu address) gets a Penn badge automatically; Penn State and lookalikes do not. Open a person and tap "From Penn" to override. The Add card has a "From Penn" toggle that starts on, remembers when you turn it off, and switches on by itself when you type Penn. "Penn only" above any list shows just Penn people, in any tier.
 
+**Allies, pals, companions** (from Adam Grant's *Vibe*). The tier says how close someone is; these say what they are to you. Ally: you pursue goals together. Pal: you have fun together. Companion: you confide in each other. Tap any mix on the open card. Tiering -> Vibe lists each one across all tiers, plus everyone who is all three and the closest people you have not marked yet. Trends shows the three by tier.
+
+**The open card.** One-tap things on top (Call, WhatsApp, Email, Talked today, tier, Ally/Pal/Companion, Penn, Family, potential), everything you type folded under "Edit details".
+
 **Family.** A mark you set yourself: open a person, the card after adding, or the sort queue, and tap Family; or Select -> + Family for several. Family has its own list next to the tiers and its own badge, and does not change anyone's tier. It is never guessed from names, because phone names like "Sam Lee Mom" usually mean a friend's mother.
 
 **Several numbers.** Open a person: every number is listed with Call and WhatsApp. "+ Add another number" adds one (start an international number with + and the country code), "Make main" swaps it to the top. Numbers are labelled by country automatically.

@@ -843,7 +843,7 @@
     assert(T.$("#qPenn").classList.contains("on"), "should start on");
     T.type("#qLine", "Avery Stone at NSO"); T.key("#qLine", "Enter");
     eq([ev("state.contacts[0].school"), ev("state.contacts[0].penn")], ["Penn", undefined]);
-    assert(/From Penn/.test(T.$(".justadded").innerText) && T.$('.justadded .pennchip.on'), "follow-up card should show Penn on");
+    assert(T.$('.justadded .pennchip.on'), "follow-up card should show Penn on");
     // turn it off
     T.click("#qPenn");
     assert(!T.$("#qPenn").classList.contains("on"));
@@ -1448,6 +1448,126 @@
     var b = Object.assign({}, base, { otherPhones: [{ n: "+44 7700 900123", label: "UK" }], updatedAt: "2026-11-09T00:00:00Z" });
     var out = ev("FNSync.merge(" + JSON.stringify({ contacts: [a], deleted: [] }) + "," + JSON.stringify({ contacts: [b], deleted: [] }) + ", '2026-11-01T00:00:00Z').contacts[0]");
     eq(out.otherPhones.map(function (p) { return p.n; }), ["+91 98765 43210", "+44 7700 900123"]);
+  });
+
+  /* ================= allies, pals, companions; the short card (v9.14) ================= */
+
+  function vibeState() {
+    var s = FNFake.makeState(0, 1);
+    function p(o) { return Object.assign(FNFake.makeContacts(1, Math.floor(Math.random() * 1e6))[0], { notes: "", potential: "", email: "" }, o); }
+    s.contacts.push(p({ id: "v1", name: "Vibe One", tier: "Close", phone: "215-555-0801", email: "one@example.com", notes: "Met at the GBM, loves maps", followUp: "send the map quiz" }));
+    s.contacts.push(p({ id: "v2", name: "Vibe Two", tier: "Middle", phone: "" }));
+    s.contacts.push(p({ id: "v3", name: "Vibe Three", tier: "Acquaintance", phone: "" }));
+    return s;
+  }
+
+  test("Ally, Pal, Companion: any mix on one person, independent of tier, with a row badge", async function () {
+    await boot(vibeState(), { ver: "x" });
+    T.click('[data-act="filter"][data-val="Close"]');
+    T.click('.row-head[data-id="v1"]');
+    T.click('.row-body [data-act="togglebond"][data-val="companion"]');
+    T.click('.row-body [data-act="togglebond"][data-val="ally"]');
+    eq(ev("byId('v1').bonds"), ["ally", "companion"], "kept in a fixed order whatever order they were tapped");
+    eq(ev("byId('v1').tier"), "Close", "marking must not change the tier");
+    eq(T.$('.row-head[data-id="v1"] .tag.bd').innerText, "Ally · Companion");
+    T.click('.row-body [data-act="togglebond"][data-val="pal"]');
+    eq(ev("byId('v1').bonds"), ["ally", "pal", "companion"]);
+    T.click('.row-body [data-act="togglebond"][data-val="ally"]');
+    eq(ev("byId('v1').bonds"), ["pal", "companion"]);
+    T.click('.row-body [data-act="togglebond"][data-val="pal"]');
+    T.click('.row-body [data-act="togglebond"][data-val="companion"]');
+    eq(ev("'bonds' in byId('v1')"), false, "none left = no field at all");
+    // remembered after reopening
+    T.click('.row-body [data-act="togglebond"][data-val="pal"]');
+    await boot(null, { keep: true });
+    eq(ev("byId('v1').bonds"), ["pal"]);
+    // hidden in discreet mode
+    T.click('[data-act="filter"][data-val="Close"]');
+    T.click(".brand");
+    assert(!T.$('.row-head[data-id="v1"] .tag.bd'), "discreet should hide it");
+  });
+
+  test("Ally/Pal/Companion survive CSV and backup, merge as a union, and are searchable", async function () {
+    var s = vibeState();
+    s.contacts[0].bonds = ["ally", "companion"];
+    s.contacts[1].bonds = ["pal"];
+    await boot(s, { ver: "x" });
+    eq(ev("parseCSV(csvString()).map(function (c) { return c.bonds || []; })"), [["ally", "companion"], ["pal"], []]);
+    var before = ev("JSON.stringify(state)");
+    ev("applyRestored(parseBackup(backupString()))");
+    eq(ev("JSON.stringify(state)"), before);
+    eq(ev("searchContacts(state.contacts, 'companion').map(function (c) { return c.id; })"), ["v1"]);
+    ev("absorb(byId('v1'), byId('v2'))");
+    eq(ev("byId('v1').bonds"), ["ally", "pal", "companion"]);
+    eq(ev("parseCSV('name,bonds\\nX,Companion; ally; nonsense\\n')[0].bonds"), ["ally", "companion"]);
+  });
+
+  test("Vibe view: lists each across tiers, all three, and closest people not marked; Trends has the grid", async function () {
+    var s = vibeState();
+    s.contacts[0].bonds = ["ally", "pal", "companion"];
+    s.contacts[2].bonds = ["pal"];
+    await boot(s, { ver: "x" });
+    T.click('[data-act="browseby"][data-val="vibe"]');
+    var chips = T.$$(".filters .filter").map(function (b) { return b.firstChild.textContent + " " + b.querySelector(".n").textContent; });
+    eq(chips, ["Allies 1", "Pals 2", "Companions 1", "All three 1", "Middle and closer, not marked 1"]);
+    T.click('[data-act="group"][data-val="pal"]');
+    eq(T.$$(".row").map(function (r) { return r.dataset.id; }).sort(), ["v1", "v3"]);
+    T.click('[data-act="group"][data-val="unmarked"]');
+    eq(T.$$(".row").map(function (r) { return r.dataset.id; }), ["v2"]);
+    T.click('[data-act="opensettings"]');
+    T.click('[data-act="opentrends"]');
+    var grid = T.$(".vibegrid");
+    assert(grid, "no grid on Trends");
+    var close = T.$$(".vibegrid tbody tr").filter(function (r) { return /Close/.test(r.querySelector("th").innerText); })[0];
+    eq(close.innerText.replace(/\s+/g, " ").trim(), "Close 1 1 1");
+    T.click('.vibegrid [data-act="openvibe"][data-val="companion"]');
+    eq([ev("tab"), ev("browseBy"), ev("groupFilter")], ["tiering", "vibe", "companion"]);
+  });
+
+  test("short card: one-tap things on top, typing folded under Edit details, which stays open while you work", async function () {
+    await boot(vibeState(), { ver: "x" });
+    T.click('[data-act="filter"][data-val="Close"]');
+    T.click('.row-head[data-id="v1"]');
+    var body = T.$(".row-body"), more = body.querySelector("details.rowmore");
+    eq(more.open, false, "details should start folded");
+    ["settier", "togglebond", "togglepenn", "togglefamily", "setpot", "marktouch"].forEach(function (a) {
+      var el = body.querySelector('[data-act="' + a + '"]');
+      assert(el && !more.contains(el), a + " should be on top");
+    });
+    ["setname", "setco", "setsc", "setphone", "setemail", "setloc", "setnotes", "setfollow", "addphone", "delete"].forEach(function (a) {
+      var el = body.querySelector('[data-act="' + a + '"]');
+      assert(el && more.contains(el), a + " should be inside Edit details");
+    });
+    eq(T.$$(".row-body .quickacts .qa").map(function (a) { return a.innerText.replace("✓ ", ""); }), ["Call", "WhatsApp", "Email", "Talked today"]);
+    assert(/Met at the GBM/.test(body.innerText) && /You said you would: send the map quiz/.test(body.innerText), "notes and promise preview missing");
+    // a collapsed card is shorter than half the old one at phone width
+    var h = body.getBoundingClientRect().height;
+    assert(h < 560, "folded card is " + Math.round(h) + "px tall");
+    // open details, change something that redraws: it stays open
+    more.open = true;
+    await wait(30);
+    T.click('.row-body [data-act="setpot"][data-val="Strong"]');
+    eq(T.$(".row-body details.rowmore").open, true, "details closed itself on redraw");
+    // another person opens folded
+    T.click('[data-act="filter"][data-val="Middle"]');
+    T.click('.row-head[data-id="v2"]');
+    eq(T.$(".row-body details.rowmore").open, false);
+    // Talked today on the card logs and can be undone
+    T.click('.row-body [data-act="marktouch"]');
+    eq(ev("byId('v2').lastContact"), ev("today()"));
+    assert(/Talked today/.test(T.$('.row-body [data-act="marktouch"]').innerText) && T.$('.row-body [data-act="marktouch"]').classList.contains("on"));
+    T.click('.row-body [data-act="marktouch"]');
+    eq(ev("byId('v2').lastContact"), "");
+    // no phone and no email: only Talked today
+    eq(T.$$(".row-body .quickacts .qa").length, 1);
+  });
+
+  test("after adding someone, Ally/Pal/Companion are one tap on the follow-up card", async function () {
+    await boot(FNFake.makeState(0, 1), { ver: "x" });
+    T.click('.tab[data-tab="add"]');
+    T.type("#qLine", "Kai Reed at the hackathon"); T.key("#qLine", "Enter");
+    T.click('.justadded [data-act="togglebond"][data-val="ally"]');
+    eq(ev("state.contacts[0].bonds"), ["ally"]);
   });
 
   test("Penn only is remembered between opens", async function () {

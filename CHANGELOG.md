@@ -1,5 +1,13 @@
 # Changelog
 
+## 9.14 — 2026-12-16 — allies, pals, companions; a shorter card
+- From Adam Grant's Vibe (2026): mark anyone as an Ally (goals together), a Pal (fun together) and/or a Companion (you confide in each other). Any mix, independent of tier. Shown as a badge on the row, hidden in discreet mode.
+- Tiering has a Vibe view: Allies, Pals, Companions across every tier, everyone who is all three, and the people Middle and closer you have not marked yet.
+- Trends has a grid of the three by tier; each column heading opens that list.
+- The open contact is now two halves. On top, everything that is one tap: Call, WhatsApp, Email, Talked today, tier, Ally/Pal/Companion with Penn and Family in one row, potential, plus a one-line preview of the notes and any promise. Folded under "Edit details": name, numbers, email, school, company, city, notes, promise, history, delete. At phone width the folded card is about 470px instead of about 1,100px. "Edit details" stays open while you edit that person.
+- The card after adding someone has the same one row of marks.
+- CSV export and import carry a "bonds" column; merging two people keeps every bond from both.
+
 ## 9.13 — 2026-12-04 — Die-hard and Dawg, several numbers, merge
 - Two new sections above Close: Die-hard (0°) and Dawg (0.5°). The friendship circles are now 0, 0.5, 1, 2, 3, plus Networking. Both get reminders, with shorter windows than Close.
 - Tier badges are coloured again (the colours never applied before).

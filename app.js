@@ -100,7 +100,7 @@
     return setting("showSub", "on") === "on" ? '<p class="sub">' + text + "</p>" : "";
   }
 
-  var APP_VERSION = "9.13";
+  var APP_VERSION = "9.14";
   /* Test mode exists only on a local dev server with ?fntest=1. It uses its
      own storage key so the test suite can never read or write real contacts. */
   var TEST = /[?&]fntest=1/.test(location.search) &&
@@ -131,6 +131,7 @@
   var lastMark = null;        // undo for Select -> + Penn / + Family
   var lastQueued = null;      // undo for "Sort one by one"
   var lastPhone = null;       // undo for removing a number
+  var detailsOpenId = null;   // whose "Edit details" is unfolded, kept across redraws
   var pennOnly = false;       // "Penn only" filter on the contact lists
   var lastAdded = null;       // id of the person just captured, for the follow-up card
   var dupeOk = "";            // name the user confirmed adding twice
@@ -390,6 +391,81 @@
   }
   function togglePenn(c) { setPenn(c, !isPenn(c)); }
 
+  /* Adam Grant, Vibe (2026): allies are the people you pursue goals with,
+     pals the people you have fun with, companions the people you confide in.
+     Any mix for one person, and independent of tier: the tier says how close
+     someone is, these say what they are to you. Stored as c.bonds, a list. */
+  var BONDS = [
+    { key: "ally",      label: "Ally",      plural: "Allies",     blurb: "goals together" },
+    { key: "pal",       label: "Pal",       plural: "Pals",       blurb: "fun together" },
+    { key: "companion", label: "Companion", plural: "Companions", blurb: "you confide in each other" }
+  ];
+  var BOND_ORDER = { ally: 0, pal: 1, companion: 2 };
+  function bondsOf(c) {
+    return (Array.isArray(c.bonds) ? c.bonds : []).filter(function (k, i, a) {
+      return BOND_ORDER.hasOwnProperty(k) && a.indexOf(k) === i;
+    });
+  }
+  function hasBond(c, k) { return bondsOf(c).indexOf(k) !== -1; }
+  function setBonds(c, list) {
+    var b = list.filter(function (k, i, a) { return BOND_ORDER.hasOwnProperty(k) && a.indexOf(k) === i; })
+      .sort(function (x, y) { return BOND_ORDER[x] - BOND_ORDER[y]; });
+    if (b.length) c.bonds = b; else delete c.bonds;
+  }
+  function toggleBond(c, k) {
+    var b = bondsOf(c), i = b.indexOf(k);
+    if (i === -1) b.push(k); else b.splice(i, 1);
+    setBonds(c, b);
+    touch(c);
+  }
+  function bondText(c) {
+    return bondsOf(c).map(function (k) { return BONDS[BOND_ORDER[k]].label; }).join(" · ");
+  }
+  /* The Vibe view: each bond across every tier, everyone who is all three, and
+     the closest people not marked yet (where marking is worth the tap). */
+  var VIBE_GROUPS = ["ally", "pal", "companion", "all3", "unmarked"];
+  function vibeList(g) {
+    return state.contacts.filter(function (c) {
+      if (c.pending) return false;
+      if (g === "all3") return bondsOf(c).length === 3;
+      if (g === "unmarked") return !bondsOf(c).length && TRACKED_TIERS[c.tier];
+      return hasBond(c, g);
+    });
+  }
+  /* Trends: how many of each, across the closeness tiers. A grid reads at a
+     glance: which circles are full of allies but have no companions. */
+  function vibeTrendsHTML(active) {
+    var marked = active.filter(function (c) { return bondsOf(c).length; });
+    if (!marked.length) {
+      return '<h3 class="logsec">Allies, pals, companions</h3><div class="card"><p class="note" style="margin:0">' +
+        "Nobody marked yet. Open anyone and tap Ally, Pal or Companion (any mix).</p></div>";
+    }
+    var tiers = TIERS.filter(function (t) { return t !== "Networking"; });
+    function n(t, k) { return active.filter(function (c) { return c.tier === t && hasBond(c, k); }).length; }
+    var all3 = active.filter(function (c) { return bondsOf(c).length === 3; }).length;
+    return '<h3 class="logsec">Allies, pals, companions</h3><div class="card vibegrid"><table>' +
+      "<thead><tr><th></th>" + BONDS.map(function (b) {
+        return '<th><button class="linkish" data-act="openvibe" data-val="' + b.key + '">' + b.plural + "</button></th>";
+      }).join("") + "</tr></thead><tbody>" +
+      tiers.map(function (t) {
+        return "<tr><th>" + tierLabel(t) + "</th>" + BONDS.map(function (b) {
+          var v = n(t, b.key);
+          return '<td class="' + (v ? "" : "zero") + '">' + v + "</td>";
+        }).join("") + "</tr>";
+      }).join("") +
+      '<tr class="tot"><th>Everyone</th>' + BONDS.map(function (b) {
+        return "<td>" + active.filter(function (c) { return hasBond(c, b.key); }).length + "</td>";
+      }).join("") + "</tr></tbody></table>" +
+      '<p class="hint" style="margin:8px 0 0">' + marked.length + " marked" + (all3 ? ", " + all3 + " of them all three" : "") +
+      ". Allies: goals together. Pals: fun together. Companions: you confide in each other.</p></div>";
+  }
+
+  function vibeTitle(g) {
+    if (g === "all3") return "All three";
+    if (g === "unmarked") return "Middle and closer, not marked";
+    return BONDS[BOND_ORDER[g]].plural;
+  }
+
   /* Family is a mark you set yourself, never guessed: phone names like
      "Sam Lee Mom" usually mean a friend's mother. */
   function isFamily(c) { return c.family === true; }
@@ -410,7 +486,8 @@
 
   function haystack(c) {
     // Notes are searched whole, so chip text is found by ordinary search.
-    return [c.name, c.company, c.school, c.location, c.potential, c.notes, c.tier, isPenn(c) ? "Penn" : "", isFamily(c) ? "Family" : ""]
+    return [c.name, c.company, c.school, c.location, c.potential, c.notes, c.tier, isPenn(c) ? "Penn" : "", isFamily(c) ? "Family" : "",
+            bondsOf(c).map(function (k) { return BONDS[BOND_ORDER[k]].label + " " + BONDS[BOND_ORDER[k]].plural; }).join(" ")]
       .filter(Boolean).join(" ");
   }
   function searchContacts(list, q) {
@@ -608,6 +685,7 @@
             tierBadge(c.tier) +
             /* "University of Pennsylvania" in the company becomes one short
                Penn badge; the full text is still in the open row. */
+            (bondsOf(c).length && !state.settings.discreet ? '<span class="tag bd">' + esc(bondText(c)) + "</span>" : "") +
             (isFamily(c) ? '<span class="tag fam">Family</span>' : "") +
             (isPenn(c) ? '<span class="tag pn">Penn</span>' : "") +
             (c.company && !(isPenn(c) && pennText(c.company)) ? '<span class="tag co">' + esc(c.company) + "</span>" : "") +
@@ -622,19 +700,25 @@
       /* Only the open row carries its form. Drawing fifteen inputs for each of
          900 collapsed rows made every tap rebuild megabytes of HTML. */
       (openId !== c.id ? "" :
+      /* Two halves. On top, everything that is one tap: reach them, tier, what
+         they are to you, potential. Folded below, everything you type. */
       '<div class="row-body">' +
-        '<div class="field"><label class="f">Tier — tap to move</label><div class="chips">' +
+        quickActionsHTML(c) +
+        '<div class="field"><label class="f">Tier</label><div class="chips">' +
           TIERS.map(function (t) {
-            return '<button class="chip' + (c.tier === t ? " on" : "") + '" data-t="' + t + '" data-act="settier" data-id="' + c.id + '" data-val="' + t + '">' + t + "</button>";
+            return '<button class="chip' + (c.tier === t ? " on" : "") + '" data-t="' + t + '" data-act="settier" data-id="' + c.id + '" data-val="' + t + '">' + tierLabel(t) + "</button>";
           }).join("") +
         "</div></div>" +
-        // Right under the tier, so tier + Penn are two taps at the top of the row.
-        pennChipHTML(c) +
+        marksRowHTML(c) +
         '<div class="field"><label class="f">Potential to deepen</label><div class="chips">' +
           POTENTIAL.map(function (p) {
             return '<button class="chip' + (c.potential === p.key ? " on" : "") + '" data-p="1" data-act="setpot" data-id="' + c.id + '" data-val="' + p.key + '" title="' + p.blurb + '">' + p.key + "</button>";
           }).join("") +
         "</div></div>" +
+        (c.notes ? '<p class="rowsum">' + esc(snippet(c.notes, 160)) + "</p>" : "") +
+        (c.followUp ? '<p class="rowsum promise">You said you would: ' + esc(snippet(c.followUp, 120)) + "</p>" : "") +
+        '<details class="rowmore" data-id="' + c.id + '"' + (detailsOpenId === c.id ? " open" : "") + ">" +
+          '<summary><span class="sm-t">Edit details</span><span class="n">name, numbers, email, school, city, notes, history</span></summary>' +
         '<div class="field"><label class="f">Name</label>' +
           '<input type="text" value="' + esc(c.name) + '" data-act="setname" data-id="' + c.id + '" placeholder="Their name"></div>' +
         '<div class="field grid2">' +
@@ -642,9 +726,10 @@
           '<div><label class="f">School</label><input type="text" value="' + esc(c.school) + '" data-act="setsc" data-id="' + c.id + '" placeholder="e.g. Harvard"></div>' +
         "</div>" +
         '<div class="field grid2">' +
-          '<div><label class="f">Phone</label><input type="tel" value="' + esc(c.phone) + '" data-act="setphone" data-id="' + c.id + '" placeholder="Optional"></div>' +
+          '<div><label class="f">Main phone</label><input type="tel" value="' + esc(c.phone) + '" data-act="setphone" data-id="' + c.id + '" placeholder="Optional"></div>' +
           '<div><label class="f">Email</label><input type="email" value="' + esc(c.email) + '" data-act="setemail" data-id="' + c.id + '" placeholder="Optional"></div>' +
         "</div>" +
+        phonesHTML(c) +
         '<div class="field grid2">' +
           '<div><label class="f">City</label><input type="text" value="' + esc(c.location) + '" data-act="setloc" data-id="' + c.id + '" placeholder="e.g. Boston"></div>' +
           '<div style="display:flex;align-items:flex-end"><button class="btn-ghost" style="width:100%" data-act="confirmloc" data-id="' + c.id + '">' +
@@ -658,12 +743,45 @@
         '<div class="field"><label class="f">Something I said I would do <span class="n">optional</span></label>' +
           '<input type="text" value="' + esc(c.followUp || "") + '" data-act="setfollow" data-id="' + c.id +
           '" placeholder="e.g. send her the article" autocomplete="off"></div>' +
-        phonesHTML(c) +
-        (c.email ? '<div class="field"><a class="contactlink" href="mailto:' + esc(c.email) + '">Email</a></div>' : "") +
         historyHTML(c) +
         '<div class="field"><button class="btn-danger" data-act="delete" data-id="' + c.id + '">Delete contact</button></div>' +
+        "</details>" +
       "</div>") + "</div>";
   }
+
+  /* Reach them in one tap. Only what exists is shown. */
+  function quickActionsHTML(c) {
+    var acts = [];
+    if (c.phone) acts.push('<a class="qa" href="tel:' + esc(digits(c.phone)) + '">Call</a>');
+    var wa = c.phone ? waLink(c.phone) : "";
+    if (wa) acts.push('<a class="qa" href="' + esc(wa) + '" target="_blank" rel="noopener">WhatsApp</a>');
+    if (c.email) acts.push('<a class="qa" href="mailto:' + esc(c.email) + '">Email</a>');
+    var talked = c.lastContact === today();
+    acts.push('<button class="qa' + (talked ? " on" : "") + '" data-act="marktouch" data-id="' + c.id + '">' +
+      (talked ? "✓ Talked today" : "Talked today") + "</button>");
+    return '<div class="quickacts">' + acts.join("") + "</div>";
+  }
+
+  /* What the person is to you (Grant's three, any mix) next to the two facts
+     (Penn, Family), in one row so the card stays short. */
+  function marksRowHTML(c) {
+    var none = !bondsOf(c).length;
+    return '<div class="field"><label class="f">Who they are</label><div class="chips">' +
+      BONDS.map(function (b) {
+        var on = hasBond(c, b.key);
+        return '<button class="chip bondchip b-' + b.key + (on ? " on" : "") + '" data-act="togglebond" data-id="' + c.id +
+          '" data-val="' + b.key + '" title="' + b.label + ": " + b.blurb + '">' + (on ? "✓ " : "") + b.label + "</button>";
+      }).join("") +
+      '<span class="chipgap" aria-hidden="true"></span>' +
+      '<button class="chip pennchip' + (isPenn(c) ? " on" : "") + '" data-act="togglepenn" data-id="' + c.id + '" title="' + esc(pennWhy(c)) + '">' +
+        (isPenn(c) ? "✓ Penn" : "Penn") + "</button>" +
+      '<button class="chip famchip' + (isFamily(c) ? " on" : "") + '" data-act="togglefamily" data-id="' + c.id + '">' +
+        (isFamily(c) ? "✓ Family" : "Family") + "</button>" +
+      "</div>" +
+      (none ? '<p class="hint" style="margin:6px 0 0">Ally: goals · Pal: fun · Companion: you confide. Any mix.</p>' : "") +
+      "</div>";
+  }
+
 
   function phoneRowHTML(c, n, label, i) {
     var wa = waLink(n);
@@ -823,6 +941,9 @@
         ? state.contacts.filter(function (c) { return tagsOf(c).indexOf(groupFilter) !== -1; })
         : [];
       heading = groupFilter || "";
+    } else if (browseBy === "vibe") {
+      base = groupFilter ? vibeList(groupFilter) : [];
+      heading = groupFilter ? vibeTitle(groupFilter) : "";
     } else {
       var field = browseBy === "school" ? "school"
         : browseBy === "city" ? "location" : "company";
@@ -873,11 +994,12 @@
         ? '<button class="filter' + (tierFilter === "Imported" ? " on" : "") + '" data-act="filter" data-val="Imported">Just imported<span class="n">' + justImported().length + "</span></button>"
         : "");
     } else {
-      var vals = browseBy === "tag" ? tagValues() : groupValues(browseBy === "school" ? "school"
+      var vals = browseBy === "vibe" ? VIBE_GROUPS.map(function (g) { return { key: g, n: vibeList(g).length, label: vibeTitle(g) }; })
+        : browseBy === "tag" ? tagValues() : groupValues(browseBy === "school" ? "school"
         : browseBy === "city" ? "location" : "company");
       filtersHTML = vals.length
         ? vals.map(function (v) {
-            return '<button class="filter' + (groupFilter === v.key ? " on" : "") + '" data-act="group" data-val="' + esc(v.key) + '">' + esc(v.key) + '<span class="n">' + v.n + "</span></button>";
+            return '<button class="filter' + (browseBy === "vibe" ? " vibef v-" + v.key : "") + (groupFilter === v.key ? " on" : "") + '" data-act="group" data-val="' + esc(v.key) + '">' + esc(v.label || v.key) + '<span class="n">' + v.n + "</span></button>";
           }).join("")
         : browseBy === "tag"
           ? '<span class="note">No tags yet. Type a word with # in anyone\'s notes, like #geoclub or #hall, ' +
@@ -901,7 +1023,7 @@
       onboardingHTML() +
       (pending.length ? '<div class="card warn rowsplit"><p class="note" style="margin:0">' + pending.length + ' imported contacts are waiting to be sorted.</p><button class="btn-ghost" data-act="gotoadd">Sort them →</button></div>' : "") +
       '<div class="seg" role="group" aria-label="Browse by">' +
-        ["tier", "school", "company", "city", "tag"].map(function (b) {
+        ["tier", "vibe", "school", "company", "city", "tag"].map(function (b) {
           return '<button class="' + (browseBy === b ? "on" : "") + '" data-act="browseby" data-val="' + b + '">' +
             b.charAt(0).toUpperCase() + b.slice(1) + "</button>";
         }).join("") +
@@ -1601,6 +1723,10 @@
       if (into.penn === true) set("penn", undefined);
     }
     if (from.family === true && into.family !== true) set("family", true);
+    var ub = bondsOf(into).concat(bondsOf(from));
+    if (bondsOf(from).some(function (k) { return !hasBond(into, k); })) {
+      var tmp = {}; setBonds(tmp, ub); set("bonds", tmp.bonds);
+    }
     var hist = dedupeDates((into.interactions || []).concat(from.interactions || []));
     if (hist.length !== (into.interactions || []).length) {
       set("interactions", hist);
@@ -1904,6 +2030,8 @@
       '<h3 class="logsec">Your circle</h3><div class="card balance">' + balance +
         '<p class="hint" style="margin:8px 0 0">' + active.filter(isPenn).length + " of " + active.length + " are from Penn" +
           (active.filter(isFamily).length ? ", " + active.filter(isFamily).length + " are family" : "") + ".</p></div>" +
+
+      vibeTrendsHTML(active) +
 
       (month.length
         ? '<h3 class="logsec">Talked to this month <span class="n">' + month.length + "</span></h3><div class=\"loglist\">" +
@@ -2494,6 +2622,17 @@
         toast(isPenn(c) ? "Marked " + (c.name || "").split(" ")[0] + " as Penn" : "Marked " + (c.name || "").split(" ")[0] + " as not Penn");
         break;
       }
+      case "openvibe":
+        tab = "tiering"; browseBy = "vibe"; groupFilter = val; tierQuery = ""; searchAll = false;
+        openId = null; orderSnapshot = null; listLimit = LIST_STEP;
+        render();
+        break;
+      case "togglebond": {
+        if (!c || !BOND_ORDER.hasOwnProperty(val)) break;
+        toggleBond(c, val);
+        commit();
+        break;
+      }
       case "togglefamily": {
         if (!c) break;
         setFamily(c, !isFamily(c));
@@ -2899,6 +3038,14 @@
     var h = document.getElementById("qPennHint");
     if (h) h.textContent = capturePennHint();
   }
+  // "toggle" does not bubble, so listen in the capture phase.
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (!d || !d.classList || !d.classList.contains("rowmore")) return;
+    if (d.open) detailsOpenId = d.dataset.id;
+    else if (detailsOpenId === d.dataset.id) detailsOpenId = null;
+  }, true);
+
   document.addEventListener("input", function (e) {
     if (e.target && e.target.id === "qLine" && !qPennOn() && pennText(e.target.value)) {
       qPenn = true;
@@ -3060,7 +3207,7 @@
         POTENTIAL.map(function (x) {
           return '<button class="chip' + (c.potential === x.key ? " on" : "") + '" data-p="1" data-act="setpot" data-id="' + c.id + '" data-val="' + x.key + '" title="' + x.blurb + '">' + x.key + "</button>";
         }).join("") + "</div></div>" +
-      pennChipHTML(c) +
+      marksRowHTML(c) +
       '<div class="field"><button class="btn-ghost sm" data-act="delete" data-id="' + c.id + '">Remove ' + esc(c.name.split(" ")[0]) + "</button></div>" +
     "</div>";
   }
@@ -3104,6 +3251,10 @@
         followUp: row.followup || "",
         penn: /^(yes|y|true|1)$/i.test(row.penn || "") ? true : /^(no|n|false|0)$/i.test(row.penn || "") ? false : undefined,
         family: /^(yes|y|true|1)$/i.test(row.family || "") ? true : undefined,
+        bonds: (function () {
+          var t = {}; setBonds(t, (row.bonds || "").toLowerCase().split(/[;,\s]+/));
+          return t.bonds;
+        })(),
         // "India: +91 98765 43210; WhatsApp: +44 7700 900123"
         otherPhones: (function () {
           var list = (row.otherphones || "").split(";").map(function (x) {
@@ -3440,7 +3591,7 @@
      round-trips the full history. Without these a backup silently loses
      every date you ever logged. */
   function csvString() {
-    var cols = ["name", "tier", "potential", "penn", "family", "company", "school",
+    var cols = ["name", "tier", "potential", "penn", "family", "bonds", "company", "school",
                 "location", "locationConfirmed", "lastContact", "notes", "followUp", "phone", "otherPhones", "email",
                 "interactions", "tierchanges"];
     var lines = [cols.join(",")];
@@ -3450,6 +3601,7 @@
         // Only your overrides are written; blank means "work it out from company/school".
         if (k === "penn") return c.penn === true ? "yes" : c.penn === false ? "no" : "";
         if (k === "family") return c.family === true ? "yes" : "";
+        if (k === "bonds") return bondsOf(c).join(";");
         if (k === "otherPhones") return csvCell((c.otherPhones || []).map(function (p) { return (p.label || "Other") + ": " + p.n; }).join("; "));
         if (k === "tierchanges") {
           return csvCell((c.tierLog || []).map(function (m) {
