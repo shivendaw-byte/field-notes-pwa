@@ -100,7 +100,7 @@
     return setting("showSub", "on") === "on" ? '<p class="sub">' + text + "</p>" : "";
   }
 
-  var APP_VERSION = "9.15";
+  var APP_VERSION = "9.16";
   /* Test mode exists only on a local dev server with ?fntest=1. It uses its
      own storage key so the test suite can never read or write real contacts. */
   var TEST = /[?&]fntest=1/.test(location.search) &&
@@ -1071,15 +1071,26 @@
         ? '<p class="hint" style="text-align:center">Nobody in ' + esc(heading) + ' is marked as Penn. ' +
           'Tap Penn only to see everyone.</p>' : "") +
       (selectMode && Object.keys(selected).length
-        ? '<div class="cleanbar movebar"><span class="hint" style="margin:0">Move ' + Object.keys(selected).length + " to</span>" +
+        /* Three labelled lines so a dozen buttons stay readable: where they go,
+           what they are, and the two bigger actions. */
+        ? '<div class="cleanbar movebar">' +
+            '<div class="mb-line"><span class="mb-l">Move ' + Object.keys(selected).length + " to</span>" +
             '<div class="chips">' + TIERS.map(function (t) {
               return '<button class="chip" data-t="' + t + '" data-act="selmove" data-val="' + t + '">' + tierLabel(t) + "</button>";
-            }).join("") + '<button class="chip" data-act="seltag">+ Tag</button>' +
+            }).join("") + "</div></div>" +
+            '<div class="mb-line"><span class="mb-l">Mark as</span><div class="chips">' +
+              BONDS.map(function (b) {
+                return '<button class="chip bondchip b-' + b.key + '" data-act="selmark" data-val="' + b.key + '" title="' + b.label + ": " + b.blurb + '">+ ' + b.label + "</button>";
+              }).join("") +
               '<button class="chip pennchip" data-act="selmark" data-val="penn">+ Penn</button>' +
               '<button class="chip famchip" data-act="selmark" data-val="family">+ Family</button>' +
+              '<button class="chip" data-act="seltag">+ Tag</button>' +
+            "</div></div>" +
+            '<div class="mb-line"><span class="mb-l">Or</span><div class="chips">' +
               '<button class="chip" data-act="selsort">Sort one by one</button>' +
               (Object.keys(selected).length >= 2 ? '<button class="chip" data-act="selmerge">Merge into one</button>' : "") +
-              "</div></div>"
+            "</div></div>" +
+          "</div>"
         : "");
   }
 
@@ -2661,15 +2672,21 @@
         if (!mids.length) break;
         lastMark = mids.map(function (mid) {
           var mc = byId(mid);
-          return mc ? { id: mid, school: mc.school, penn: mc.penn, family: mc.family } : null;
+          return mc ? { id: mid, school: mc.school, penn: mc.penn, family: mc.family, bonds: bondsOf(mc).slice(), hadBonds: "bonds" in mc } : null;
         }).filter(Boolean);
+        var isBond = BOND_ORDER.hasOwnProperty(val);
         lastMark.forEach(function (m) {
           var mc = byId(m.id);
-          if (val === "penn") setPenn(mc, true); else setFamily(mc, true);
+          // Adds, never removes: someone already an ally stays one.
+          if (isBond) { setBonds(mc, bondsOf(mc).concat(val)); touch(mc); }
+          else if (val === "penn") setPenn(mc, true);
+          else setFamily(mc, true);
         });
         selected = {}; selectMode = false;
         commit();
-        toast("Marked " + lastMark.length + (val === "penn" ? " as Penn" : " as Family"), "Undo", "undomark");
+        var what = isBond ? (lastMark.length === 1 ? " as " + BONDS[BOND_ORDER[val]].label.toLowerCase() : " as " + BONDS[BOND_ORDER[val]].plural.toLowerCase())
+          : val === "penn" ? " as Penn" : " as Family";
+        toast("Marked " + lastMark.length + what, "Undo", "undomark");
         break;
       }
       case "undomark": {
@@ -2680,6 +2697,7 @@
           mc.school = m.school;
           if (m.penn === undefined) delete mc.penn; else mc.penn = m.penn;
           if (m.family === undefined) delete mc.family; else mc.family = m.family;
+          if (m.hadBonds) mc.bonds = m.bonds; else delete mc.bonds;
           touch(mc);
         });
         var un2 = lastMark.length; lastMark = null;

@@ -1,5 +1,9 @@
 # Changelog
 
+## 9.16 — 2026-12-16
+- Select bar: + Ally, + Pal, + Companion mark many people at once. They only add (someone already an ally stays one), and Undo puts everyone back exactly.
+- The Select bar is now three labelled lines (Move to, Mark as, Or) and stays under half a phone screen.
+
 ## 9.15 — 2026-12-16
 - Sort queue: Ally, Pal and Companion sit in the same row as Save as Penn and Family, above the tier buttons. They are set per person (they reset for the next one), so tap them before the tier, which saves and moves on. Every tier button is still on screen without scrolling on a 667px-tall phone.
 

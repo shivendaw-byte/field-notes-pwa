@@ -1133,6 +1133,40 @@
     eq(T.$$(".row").map(function (r) { return r.dataset.id; }), ["f2"]);
   });
 
+  test("Select: + Ally / + Pal / + Companion add to many at once, never remove, with undo", async function () {
+    var s = FNFake.makeState(0, 1);
+    for (var i = 0; i < 4; i++) s.contacts.push(Object.assign(FNFake.makeContacts(1, 520 + i)[0], { id: "b" + i, name: "Bond Person " + i, tier: "Middle", notes: "" }));
+    s.contacts[1].bonds = ["companion"];
+    s.contacts[2].bonds = ["ally"];
+    await boot(s, { ver: "x" });
+    T.click('[data-act="filter"][data-val="Middle"]');
+    T.click('[data-act="selmode"]');
+    ["b0", "b1", "b2"].forEach(function (id) { T.click('[data-act="selpick"][data-id="' + id + '"]'); });
+    // the bar reads as three labelled lines
+    eq(T.$$(".movebar .mb-l").map(function (l) { return l.innerText.toLowerCase(); }), ["move 3 to", "mark as", "or"]);
+    T.click('[data-act="selmark"][data-val="ally"]');
+    eq(["b0", "b1", "b2", "b3"].map(function (id) { return ev("byId('" + id + "').bonds || []"); }),
+       [["ally"], ["ally", "companion"], ["ally"], []]);
+    assert(/Marked 3 as allies/.test(T.$("#toast").innerText), T.$("#toast").innerText);
+    T.click('[data-act="undomark"]');
+    eq(["b0", "b1", "b2"].map(function (id) { return ev("'bonds' in byId('" + id + "') ? byId('" + id + "').bonds : 'none'"); }),
+       ["none", ["companion"], ["ally"]]);
+    // tiers untouched throughout
+    eq(ev("state.contacts.map(function (c) { return c.tier; })"), ["Middle", "Middle", "Middle", "Middle"]);
+  });
+
+  test("Select: the bar stays under half a phone screen with the most buttons showing", async function () {
+    var s = FNFake.makeState(0, 1);
+    for (var i = 0; i < 3; i++) s.contacts.push(Object.assign(FNFake.makeContacts(1, 540 + i)[0], { id: "h" + i, tier: "Middle" }));
+    await boot(s, { ver: "x" });
+    T.click('[data-act="filter"][data-val="Middle"]');
+    T.click('[data-act="selmode"]');
+    T.click('[data-act="selpick"][data-id="h0"]');
+    T.click('[data-act="selpick"][data-id="h1"]');
+    var h = T.$(".movebar").getBoundingClientRect().height;
+    assert(h < 667 / 2, "the bar is " + Math.round(h) + "px tall");
+  });
+
   test("Select: + Penn and + Family mark many at once, with undo", async function () {
     var s = FNFake.makeState(0, 1);
     for (var i = 0; i < 4; i++) s.contacts.push(Object.assign(FNFake.makeContacts(1, 500 + i)[0], { id: "s" + i, name: "Sel Person " + i, tier: "Acquaintance", school: i === 3 ? "Drexel" : "", company: "", email: "" }));

@@ -525,8 +525,11 @@ label.f .n {
 .logrow.clean.pick.marked .t { text-decoration: none; opacity: 1; }
 .logrow.clean.pick.marked .clbox { border-color: rgba(74,222,128,.6); background: rgba(74,222,128,.22); color: #86efac; }
 .selbar-top { margin: -4px 0 10px; }
-.movebar { flex-wrap: wrap; }
-.movebar .chips { flex: 1; margin: 0; }
+.movebar { flex-direction: column; align-items: stretch; gap: 8px; }
+.movebar .chips { flex: 1; margin: 0; gap: 5px; }
+.movebar .chip { padding-left: 8px; padding-right: 8px; }
+.mb-line { display: flex; align-items: flex-start; gap: 8px; }
+.mb-l { flex: 0 0 64px; font-size: 11.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; padding-top: 12px; }
 .pvmore { margin: 4px 0 16px; }
 .pvmore > summary {
   cursor: pointer; color: var(--muted); font-size: 14px; padding: 10px 2px; list-style: none;
