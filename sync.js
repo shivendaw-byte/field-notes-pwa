@@ -131,6 +131,18 @@
     });
     out.tierLog = moves.sort(function (x, y) { return x.date < y.date ? -1 : 1; });
 
+    // v9.17: what kind of time each logged day was ({ date: { k: [...], m } }).
+    // Every day either device described is kept. For a day both described,
+    // the newer copy's answer wins, so taking a kind off on one device is
+    // not undone by the other device's older copy.
+    var loser = winner === a ? b : a, spent = {}, anySpent = false;
+    [loser.spent || {}, winner.spent || {}].forEach(function (src) {
+      Object.keys(src).forEach(function (d) {
+        if (src[d] && typeof src[d] === "object") { spent[d] = src[d]; anySpent = true; }
+      });
+    });
+    if (anySpent) out.spent = spent; else delete out.spent;
+
     return out;
   }
 

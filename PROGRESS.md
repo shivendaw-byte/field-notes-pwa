@@ -36,7 +36,7 @@ One entry per release. Newest last.
 - Shipped: first-run "Start with one person" card; phone, email and passphrase boxes full height; Call and Email as proper buttons; accessible names on every input and pressed state on chips; backup reminder moved below the capture box and now saves a full backup; fixed the dead "Back to settings" button on Trends; README rewritten; CHANGELOG added.
 - Tests: 51 of 51 pass, including new first-run and accessibility checks (every field named, every control at least 40px tall).
 - Update path, tested for real with a service worker on a local server and 955 fake people:
-  - v9.3 installed -> v9.8 files swapped in -> one reopen: the app reloaded itself, showed "Updated to v9.16", data identical, rollback copy of all 955 kept, old cache removed.
+  - v9.3 installed -> v9.8 files swapped in -> one reopen: the app reloaded itself, showed "Updated to v9.17", data identical, rollback copy of all 955 kept, old cache removed.
   - v9.7 installed -> v9.8 swapped in -> app resumed without a page load (as an installed app does): same result.
 - Never-homework review: nothing new is required anywhere. Capture needs a name only. Promises, tags, tier and potential are optional. Break prompts and the "further out" list appear only when they have someone to show and never raise the reminder card. The only recurring ask left is the 30-day backup reminder, kept on purpose because the data lives on one device (it no longer sits above the capture box).
 - Deploy v9.8: commit `a159b91`. Both production sites confirmed on `APP_VERSION 9.8`, cache `field-notes-v27`; every deployed file matches the repo byte for byte.
@@ -78,7 +78,12 @@ One entry per release. Newest last.
 - Shipped: bulk + Ally / + Pal / + Companion with undo; Select bar regrouped into Move to / Mark as / Or.
 - Tests: 97 of 97 pass, including a check that the bar stays under half of a 667px screen.
 
+## v9.17 — what kind of time (2026-12-16)
+- Shipped: Goal / Fun / Real talk and 1h / 3h / Day on logged days (Log tab, the card, Past); hours line with Hall marks; "Pal?" style suggestions after 3 days of a kind; "Only goal time so far" on Reach.
+- Data: `c.spent = { date: { k: [...], m } }` beside `c.interactions`. Merge and import union it; sync lets the newer copy decide a day both devices describe; migrate drops malformed entries.
+- Tests: 102 of 102 pass (5 new). Checked at 375px: the strip is one row on the card and in the Log list, even with all three kinds picked. The open card is 410px, 531px on a day you logged them (measured, fake contact with phone and email).
+
 ## Where things stand
-- Live version: **9.16** on https://field-notes-two-blond.vercel.app and https://field-notes-pwa-gules.vercel.app.
-- On your phone: open the app once. It reloads itself and shows "Updated to v9.16". Check the bottom of the Add tab.
+- Live version: **9.17** on https://field-notes-two-blond.vercel.app and https://field-notes-pwa-gules.vercel.app.
+- On your phone: open the app once. It reloads itself and shows "Updated to v9.17". Check the bottom of the Add tab.
 - Open: real Upstash sync test (DECISIONS.md 11). Suggested: delete the Vercel project you do not use (DECISIONS.md 1).

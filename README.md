@@ -16,6 +16,8 @@ The idea behind it: a contact list tells you who you know. Field Notes tells you
 
 **Log tab.** Tap Log next to someone you talked to. The people you talk to most are listed so you rarely need to search. Skipping days costs nothing.
 
+**What kind of time.** After you log someone, one optional row: Goal, Fun or Real talk (any mix; Adam Grant's three as kinds of time) and roughly how long (1h, 3h, Day; skip it for a quick chat). It opens under the person you just logged on the Log tab and on their card that day; for any earlier day, Log -> Past -> the day -> "+ Kind". Their card then reads "About 14 hours together · mostly fun", and once you pass a mark from Jeffrey Hall's 2018 study (about 50 hours to a casual friend, 90 to a friend, 200+ to a close friend) it says so. It never counts down. Three days of one kind suggest the matching mark ("Pal?", dashed); you still tap it. Reach lists rated Middle and Close people with 10+ hours of nearly all goal time and no fun or real talk in 60 days under "Only goal time so far": in Hall's study, working together built much less closeness than hanging out. Nothing here changes a tier.
+
 **Promises.** Open a person and fill in "Something I said I would do". It stays on the Reach tab until you tap Done.
 
 **Tags.** Type a word with `#` in anyone's notes (`#geoclub`, `#hall`). Tiering -> Tag shows each group. To tag many people at once: Select -> tick people -> + Tag.

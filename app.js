@@ -100,7 +100,7 @@
     return setting("showSub", "on") === "on" ? '<p class="sub">' + text + "</p>" : "";
   }
 
-  var APP_VERSION = "9.16";
+  var APP_VERSION = "9.17";
   /* Test mode exists only on a local dev server with ?fntest=1. It uses its
      own storage key so the test suite can never read or write real contacts. */
   var TEST = /[?&]fntest=1/.test(location.search) &&
@@ -180,8 +180,106 @@
     var d = date || today();
     c.interactions = (c.interactions || []).filter(function (x) { return x !== d; });
     c.lastContact = c.interactions.length ? c.interactions[c.interactions.length - 1] : "";
+    setSpent(c, d, {});                         // the day is gone, so is what it was
   }
   function interactionCount(c) { return (c.interactions || []).length; }
+
+  /* ---------- what kind of time a logged day was (v9.17) ----------
+     Grant's three wavelengths as kinds of time, plus roughly how long, so
+     hours add up the way Hall's 2018 study counts them (~50h casual friend,
+     ~90h friend, 200h+ close). Stored beside the dates, not inside them:
+     c.spent = { "2026-12-16": { k: ["fun"], m: 60 } }. The date list, sync
+     and every older copy of the app read exactly as before. Both parts are
+     optional; a day with neither has no entry. */
+  var KINDS = [
+    { key: "goal", label: "Goal",      word: "goal time", bond: "ally" },
+    { key: "fun",  label: "Fun",       word: "fun",       bond: "pal" },
+    { key: "talk", label: "Real talk", word: "real talk", bond: "companion" } ];
+  var KIND_ORDER = { goal: 0, fun: 1, talk: 2 };
+  /* Three, so the whole strip fits one row on a phone. A quick chat just
+     skips the duration: it adds little toward Hall's hours anyway. */
+  var DURATIONS = [ { m: 60, label: "1h", title: "About an hour" },
+                    { m: 180, label: "3h", title: "A few hours" },
+                    { m: 360, label: "Day", title: "Most of a day (counted as 6 hours)" } ];
+  var HALL_MARKS = [
+    { h: 200, text: "past the 200+ hours close friendships usually take" },
+    { h: 90,  text: "past the ~90 hours a friendship usually takes" },
+    { h: 50,  text: "past the ~50 hours a casual friendship usually takes" } ];
+
+  function spentOn(c, d) { return (c.spent && c.spent[d]) || null; }
+  function cleanSpent(e) {
+    e = e || {};
+    var seen = {}, k = (Array.isArray(e.k) ? e.k : []).filter(function (x) {
+      if (!KIND_ORDER.hasOwnProperty(x) || seen[x]) return false;
+      seen[x] = 1; return true;
+    }).sort(function (a, b) { return KIND_ORDER[a] - KIND_ORDER[b]; });
+    var m = Math.round(Number(e.m) || 0);
+    if (!(m > 0 && m <= 1440)) m = 0;
+    var out = {};
+    if (k.length) out.k = k;
+    if (m) out.m = m;
+    return (k.length || m) ? out : null;
+  }
+  function setSpent(c, d, e) {
+    var v = cleanSpent(e);
+    if (v) { c.spent = c.spent || {}; c.spent[d] = v; return; }
+    if (c.spent) { delete c.spent[d]; if (!Object.keys(c.spent).length) delete c.spent; }
+  }
+  function toggleKind(c, d, key) {
+    var e = spentOn(c, d) || {}, k = (e.k || []).slice(), at = k.indexOf(key);
+    if (at === -1) k.push(key); else k.splice(at, 1);
+    setSpent(c, d, { k: k, m: e.m });
+  }
+  function setMins(c, d, m) {
+    var e = spentOn(c, d) || {};
+    setSpent(c, d, { k: e.k, m: e.m === m ? 0 : m });   // tap again to clear
+  }
+  /* Union of two spent maps: every day from both, kinds combined, the longer
+     duration kept. Used by merge, import and sync. */
+  function mergeSpent(a, b) {
+    var out = {}, any = false;
+    [a || {}, b || {}].forEach(function (src) {
+      Object.keys(src).forEach(function (d) {
+        var x = out[d] || {}, y = src[d] || {};
+        var v = cleanSpent({ k: (x.k || []).concat(y.k || []), m: Math.max(x.m || 0, y.m || 0) });
+        if (v) { out[d] = v; any = true; }
+      });
+    });
+    return any ? out : undefined;
+  }
+  function spentKey(sp) {
+    return Object.keys(sp || {}).sort().map(function (d) {
+      return d + "=" + (sp[d].k || []).join("+") + "/" + (sp[d].m || 0);
+    }).join(";");
+  }
+  /* Totals for one person. A day's minutes are split evenly across the
+     kinds picked for it; minutes with no kind count toward the total only. */
+  function timeStats(c) {
+    var s = { mins: 0, days: { goal: 0, fun: 0, talk: 0 }, kindMins: { goal: 0, fun: 0, talk: 0 }, kinded: 0 };
+    var sp = c.spent || {};
+    Object.keys(sp).forEach(function (d) {
+      var e = sp[d] || {}, k = e.k || [], m = e.m || 0;
+      s.mins += m;
+      if (k.length) s.kinded++;
+      k.forEach(function (x) { s.days[x]++; s.kindMins[x] += m / k.length; });
+    });
+    return s;
+  }
+  function kindMix(s) {
+    if (!s.kinded) return "";
+    var ranked = KINDS.map(function (k) { return { k: k, n: s.days[k.key] }; })
+      .filter(function (x) { return x.n; })
+      .sort(function (a, b) { return b.n - a.n || KIND_ORDER[a.k.key] - KIND_ORDER[b.k.key]; });
+    var total = ranked.reduce(function (t, x) { return t + x.n; }, 0);
+    if (ranked.length === 1) return "all " + ranked[0].k.word;
+    if (ranked[0].n * 2 > total) return "mostly " + ranked[0].k.word;
+    return "a mix of " + ranked[0].k.word + " and " + ranked[1].k.word;
+  }
+  function hoursText(mins) {
+    if (mins < 60) return mins + " minutes together";
+    if (mins < 120) return "About an hour together";
+    return "About " + Math.round(mins / 60) + " hours together";
+  }
 
   function addDays(iso, n) {
     var d = new Date(iso);
@@ -245,6 +343,11 @@
       c.lastContact = c.interactions.length ? c.interactions[c.interactions.length - 1] : "";
       delete c.prevContact;
       delete c.touches;
+      // v9.17: keep only well-formed kind-of-time entries; drop an empty map.
+      if (c.spent !== undefined) {
+        var spc = mergeSpent(c.spent && typeof c.spent === "object" ? c.spent : {});
+        if (spc) c.spent = spc; else delete c.spent;
+      }
       if (!Array.isArray(c.tierLog)) c.tierLog = [];
       if (c.snoozedUntil === undefined) c.snoozedUntil = "";
       // Baseline for the reconnect clock when nothing has ever been logged.
@@ -704,6 +807,9 @@
          they are to you, potential. Folded below, everything you type. */
       '<div class="row-body">' +
         quickActionsHTML(c) +
+        (c.lastContact === today()
+          ? '<div class="field kindfield"><label class="f">Today was <span class="n">optional</span></label>' + kindStripHTML(c, today()) + "</div>"
+          : "") +
         '<div class="field"><label class="f">Tier</label><div class="chips">' +
           TIERS.map(function (t) {
             return '<button class="chip' + (c.tier === t ? " on" : "") + '" data-t="' + t + '" data-act="settier" data-id="' + c.id + '" data-val="' + t + '">' + tierLabel(t) + "</button>";
@@ -715,6 +821,7 @@
             return '<button class="chip' + (c.potential === p.key ? " on" : "") + '" data-p="1" data-act="setpot" data-id="' + c.id + '" data-val="' + p.key + '" title="' + p.blurb + '">' + p.key + "</button>";
           }).join("") +
         "</div></div>" +
+        timeLineHTML(c) +
         (c.notes ? '<p class="rowsum">' + esc(snippet(c.notes, 160)) + "</p>" : "") +
         (c.followUp ? '<p class="rowsum promise">You said you would: ' + esc(snippet(c.followUp, 120)) + "</p>" : "") +
         '<details class="rowmore" data-id="' + c.id + '"' + (detailsOpenId === c.id ? " open" : "") + ">" +
@@ -762,15 +869,105 @@
     return '<div class="quickacts">' + acts.join("") + "</div>";
   }
 
+  /* One logged day: what kind of time it was (any mix) and roughly how long.
+     Both optional, both one tap, tap again to clear. */
+  function kindStripHTML(c, d) {
+    var e = spentOn(c, d) || {};
+    var attrs = '" data-id="' + c.id + '" data-date="' + d + '"';
+    return '<div class="kindstrip"><div class="chips">' +
+      KINDS.map(function (k) {
+        var on = (e.k || []).indexOf(k.key) !== -1;
+        // No tick: picked chips fill with colour, so the row keeps its width.
+        return '<button class="chip kindchip bondchip b-' + k.bond + (on ? " on" : "") + '" data-act="setkind' + attrs +
+          ' data-val="' + k.key + '" aria-pressed="' + on + '">' + k.label + "</button>";
+      }).join("") +
+      '<span class="chipgap" aria-hidden="true"></span>' +
+      DURATIONS.map(function (t) {
+        var on = e.m === t.m;
+        return '<button class="chip minchip' + (on ? " on" : "") + '" data-act="setmins' + attrs +
+          ' data-val="' + t.m + '" aria-pressed="' + on + '" title="' + t.title + '">' + t.label + "</button>";
+      }).join("") +
+    "</div></div>";
+  }
+  /* "Fun · 1h" for a logged row; empty when nothing was picked. */
+  function spentSummary(e) {
+    if (!e) return "";
+    var parts = [];
+    if (e.k) parts.push(e.k.map(function (x) { return KINDS[KIND_ORDER[x]].label; }).join(" + "));
+    if (e.m) {
+      var t = DURATIONS.filter(function (x) { return x.m === e.m; })[0];
+      parts.push(t ? t.label : (e.m >= 60 ? Math.round(e.m / 60) + "h" : e.m + "m"));
+    }
+    return parts.join(" · ");
+  }
+  /* "About 14 hours together · mostly goal time". Progress only, never a
+     shortfall: a mark from Hall's study shows once it has been passed. */
+  function timeLineHTML(c) {
+    if (state.settings.discreet) return "";
+    var s = timeStats(c), parts = [];
+    if (s.mins) parts.push(hoursText(s.mins));
+    var mix = kindMix(s);
+    if (mix) parts.push(parts.length ? mix : mix.charAt(0).toUpperCase() + mix.slice(1));
+    if (!parts.length) return "";
+    var mark = HALL_MARKS.filter(function (x) { return s.mins >= x.h * 60; })[0];
+    if (mark) parts.push(mark.text);
+    return '<p class="rowsum timesum" title="Hours from your logs. Marks from Hall (2018): ~50h casual friend, ~90h friend, 200h+ close friend.">' +
+      esc(parts.join(" · ")) + "</p>";
+  }
+  /* A mark the logs point to: three or more days of that kind of time. */
+  function suggestedBond(c, key, s) {
+    var k = KINDS.filter(function (x) { return x.bond === key; })[0];
+    return k && !hasBond(c, key) && (s || timeStats(c)).days[k.key] >= 3 ? k : null;
+  }
+
+  /* The ally trap: someone you only ever work with, stalled in Middle or
+     Close. In Hall's study, time hanging out built closeness and time
+     working together counted for much less. Rated people only, like every
+     other prompt; nothing changes their tier. */
+  function allyTrap(c) {
+    if (c.pending || (c.tier !== "Middle" && c.tier !== "Close")) return null;
+    if (potLevel(c.potential) < MIN_POTENTIAL) return null;
+    if (hasBond(c, "pal") || hasBond(c, "companion")) return null;
+    var s = timeStats(c);
+    if (s.mins < 600 || s.kindMins.goal < s.mins * 0.8) return null;     // 10h+, 80%+ goal time
+    var cut = addDays(today(), -60), sp = c.spent || {};
+    var recentOther = Object.keys(sp).some(function (d) {
+      return d >= cut && (sp[d].k || []).some(function (x) { return x !== "goal"; });
+    });
+    if (recentOther) return null;
+    var moves = c.tierLog || [];
+    var since = moves.length ? moves[moves.length - 1].date : (c.added || "");
+    if (since && daysSince(since) < 60) return null;                     // just moved: give it time
+    return s;
+  }
+  function allyTrapList() {
+    return state.contacts.filter(function (c) { return allyTrap(c); })
+      .sort(function (a, b) { return timeStats(b).mins - timeStats(a).mins; });
+  }
+  function allyTrapRowHTML(c) {
+    var s = timeStats(c);
+    var why = hoursText(s.mins) + ", " + (s.kindMins.goal >= s.mins - 0.5 ? "all goal time" : "almost all goal time");
+    return '<div class="logrow reach">' +
+      '<span class="body" data-act="opencontact" data-id="' + c.id + '">' +
+        '<span class="t">' + (esc(c.name) || "Unnamed") + "</span>" +
+        '<span class="d">' + tierBadge(c.tier) + potMeter(c.potential) + "</span>" +
+        '<span class="reach-why"><span>' + esc(why) + "</span></span>" +
+      "</span>" +
+      '<button class="logbtn" data-act="marktouch" data-id="' + c.id + '">Log</button>' +
+    "</div>";
+  }
+
   /* What the person is to you (Grant's three, any mix) next to the two facts
-     (Penn, Family), in one row so the card stays short. */
+     (Penn, Family), in one row so the card stays short. A mark your logs
+     point to (three days of that kind of time) shows as "Pal?". */
   function marksRowHTML(c) {
-    var none = !bondsOf(c).length;
+    var none = !bondsOf(c).length, s = timeStats(c);
     return '<div class="field"><label class="f">Who they are</label><div class="chips">' +
       BONDS.map(function (b) {
-        var on = hasBond(c, b.key);
-        return '<button class="chip bondchip b-' + b.key + (on ? " on" : "") + '" data-act="togglebond" data-id="' + c.id +
-          '" data-val="' + b.key + '" title="' + b.label + ": " + b.blurb + '">' + (on ? "✓ " : "") + b.label + "</button>";
+        var on = hasBond(c, b.key), sug = !on && suggestedBond(c, b.key, s);
+        return '<button class="chip bondchip b-' + b.key + (on ? " on" : "") + (sug ? " sugg" : "") + '" data-act="togglebond" data-id="' + c.id +
+          '" data-val="' + b.key + '" title="' + (sug ? esc(sug.label) + " on " + s.days[sug.key] + " logged days. Tap to mark as " + b.label + "."
+            : b.label + ": " + b.blurb) + '">' + (on ? "✓ " : "") + b.label + (sug ? "?" : "") + "</button>";
       }).join("") +
       '<span class="chipgap" aria-hidden="true"></span>' +
       '<button class="chip pennchip' + (isPenn(c) ? " on" : "") + '" data-act="togglepenn" data-id="' + c.id + '" title="' + esc(pennWhy(c)) + '">' +
@@ -1137,6 +1334,26 @@
     "</div>";
   }
 
+  /* A logged day on the Log tab (today) or the Past calendar (any day):
+     "+ Kind" opens the Goal / Fun / Real talk strip under the row. The
+     person you just logged opens with it showing. */
+  var kindOpenKey = "", kindGoId = "";
+  function loggedRowHTML(c, d, where) {
+    var e = spentOn(c, d), sum = spentSummary(e), open = kindOpenKey === c.id + "|" + d;
+    return '<div class="logrow' + (where === "today" ? " donetoday" : "") + (open ? " withkind" : "") + '">' +
+      '<span class="body" data-act="opencontact" data-id="' + c.id + '">' +
+        '<span class="t">' + (esc(c.name) || "Unnamed") + "</span>" +
+        '<span class="d">' + tierBadge(c.tier) + (where === "today" ? "<span>logged today</span>" + potMeter(c.potential) : "") + "</span>" +
+      "</span>" +
+      '<button class="logbtn kindbtn' + (sum ? " set" : "") + '" data-act="kindopen" data-id="' + c.id + '" data-val="' + d +
+        '" aria-expanded="' + open + '" title="What kind of time, and roughly how long">' + (sum ? esc(sum) : "+ Kind") + "</button>" +
+      (where === "today"
+        ? '<button class="logbtn undo" data-act="marktouch" data-id="' + c.id + '">Undo</button>'
+        : '<button class="logbtn undo" data-act="unlogday" data-id="' + c.id + '" data-val="' + d + '">Remove</button>') +
+      (open ? kindStripHTML(c, d) : "") +
+    "</div>";
+  }
+
   function logTabsHTML() {
     return '<div class="seg">' +
       ["daily", "past"].map(function (k) {
@@ -1195,13 +1412,7 @@
       (calDay
         ? (picked.length
             ? '<h3 class="logsec">' + esc(calDay) + ' <span class="n">' + picked.length + "</span></h3>" +
-              '<div class="loglist">' + picked.map(function (c) {
-                return '<div class="logrow"><span class="body" data-act="opencontact" data-id="' + c.id + '">' +
-                  '<span class="t">' + (esc(c.name) || "Unnamed") + "</span>" +
-                  '<span class="d">' + tierBadge(c.tier) + "</span></span>" +
-                  '<button class="logbtn undo" data-act="unlogday" data-id="' + c.id + '" data-val="' + calDay + '">Remove</button>' +
-                "</div>";
-              }).join("") + "</div>"
+              '<div class="loglist">' + picked.map(function (c) { return loggedRowHTML(c, calDay, "past"); }).join("") + "</div>"
             : '<div class="card"><p class="note" style="margin:0">Nothing logged on ' + esc(calDay) + ".</p></div>")
         : "");
   }
@@ -1239,7 +1450,7 @@
 
       (loggedToday.length
         ? '<h3 class="logsec">Logged today <span class="n">' + loggedToday.length + "</span></h3>" +
-          '<div class="loglist">' + loggedToday.map(function (c) { return logRowHTML(c, "undo"); }).join("") + "</div>"
+          '<div class="loglist">' + loggedToday.map(function (c) { return loggedRowHTML(c, t, "today"); }).join("") + "</div>"
         : (logQuery.trim() ? "" :
             '<div class="card"><h3>Nothing logged yet today</h3>' +
             '<p class="note">Search a name above and tap Log. Skipping days costs you nothing \u2014 ' +
@@ -1415,7 +1626,7 @@
   }
 
   function viewReconnect() {
-    var list = worthReaching(true), further = worthReaching(false), owed = promises();
+    var list = worthReaching(true), further = worthReaching(false), owed = promises(), trap = allyTrapList();
     var rated = state.contacts.filter(function (c) {
       return potLevel(c.potential) >= MIN_POTENTIAL && !c.pending;
     }).length;
@@ -1441,6 +1652,13 @@
             '<div class="loglist">' + list.map(reachRowHTML).join("") + "</div>"
           : '<div class="card ok-card"><h3>All current</h3><p class="note">Everyone from Die-hard to Middle that you ' +
             "rated worth deepening was logged recently.</p></div>") +
+
+      (trap.length
+        ? '<h3 class="logsec">Only goal time so far <span class="n">' + trap.length + "</span></h3>" +
+          '<p class="hint" style="margin-top:-4px">10+ hours logged, nearly all of it working toward something, and no fun or real talk in 60 days. ' +
+          "In Hall’s 2018 study, time hanging out built closeness; time working together counted for much less. One plan with no agenda.</p>" +
+          '<div class="loglist">' + trap.map(allyTrapRowHTML).join("") + "</div>"
+        : "") +
 
       (further.length
         ? '<details class="more"><summary>Rated, but further out (' + further.length + ")</summary>" +
@@ -1743,6 +1961,9 @@
       set("interactions", hist);
       set("lastContact", hist.length ? hist[hist.length - 1] : "");
     }
+    // What kind of time each day was: every day from both, kinds combined.
+    var sp = mergeSpent(into.spent, from.spent);
+    if (spentKey(sp) !== spentKey(into.spent)) set("spent", sp);
     var seen = {}, log = [];
     (into.tierLog || []).concat(from.tierLog || []).forEach(function (m) {
       if (!m || !m.date) return;
@@ -2574,6 +2795,7 @@
         var first = (c.name || "").split(" ")[0];
         if (c.lastContact === today()) {          // tapped again, undo a misclick
           unlogInteraction(c);
+          if (kindOpenKey === c.id + "|" + today()) kindOpenKey = "";
           touch(c); commit();
           toast("Unmarked " + first);
           break;
@@ -2581,9 +2803,34 @@
         logInteraction(c);
         c.snoozedUntil = "";
         touch(c);
-        if (nudgeFor === c.id) nudgeFor = null;
+        // The strip opens under the person just logged; the open card shows it anyway.
+        kindOpenKey = c.id + "|" + today();
+        var fromNudge = nudgeFor === c.id;
+        if (fromNudge) nudgeFor = null;
         commit();
-        toast("Marked " + first + " today");
+        // Logged from somewhere the strip is not on screen: offer it, never require it.
+        if (tab === "reconnect" || fromNudge) { kindGoId = c.id; toast("Marked " + first + " today", "What kind?", "kindgo"); }
+        else toast("Marked " + first + " today");
+        break;
+      }
+      case "kindopen": {
+        var kk = id + "|" + val;
+        kindOpenKey = kindOpenKey === kk ? "" : kk;
+        render();
+        break;
+      }
+      case "kindgo": {
+        var kg = byId(kindGoId);
+        if (kg) { tab = "log"; logSub = "daily"; logQuery = ""; openId = null; kindOpenKey = kg.id + "|" + today(); }
+        document.getElementById("toast").classList.remove("show");
+        render();
+        break;
+      }
+      case "setkind": case "setmins": {
+        var kd = el.dataset.date;
+        if (!c || (c.interactions || []).indexOf(kd) === -1) break;   // only days that were logged
+        if (act === "setkind") toggleKind(c, kd, val); else setMins(c, kd, Number(val));
+        touch(c); commit();
         break;
       }
       case "logpast": {
@@ -3301,6 +3548,15 @@
           var q = x.split(">");
           return { date: q[0], from: q[1] || "", to: q[2] || "" };
         }),
+        // "2026-12-16=fun+goal/60;2026-12-10=talk/0" -> c.spent
+        spent: (function () {
+          var tmp = {};
+          (row.timespent || "").split(";").forEach(function (x) {
+            var m = /^\s*(\d{4}-\d{2}-\d{2})=([a-z+]*)\/?(\d*)\s*$/.exec(x);
+            if (m) setSpent(tmp, m[1], { k: m[2] ? m[2].split("+") : [], m: Number(m[3]) || 0 });
+          });
+          return tmp.spent;
+        })(),
         pending: !hasTier,
         added: ""
       });
@@ -3477,7 +3733,7 @@
     return { name: c.name, company: c.company, school: c.school, location: c.location, phone: c.phone,
              _phones: c._phones, otherPhones: c.otherPhones,
              email: c.email, notes: c.notes, penn: c.penn, family: c.family, potential: c.potential,
-             interactions: c.interactions, tierLog: c.tierLog };
+             interactions: c.interactions, tierLog: c.tierLog, spent: c.spent };
   }
 
   /* Removes exactly the contacts one import added, with tombstones so a sync
@@ -3619,11 +3875,12 @@
   function csvString() {
     var cols = ["name", "tier", "potential", "penn", "family", "bonds", "company", "school",
                 "location", "locationConfirmed", "lastContact", "notes", "followUp", "phone", "otherPhones", "email",
-                "interactions", "tierchanges"];
+                "interactions", "tierchanges", "timeSpent"];
     var lines = [cols.join(",")];
     state.contacts.forEach(function (c) {
       lines.push(cols.map(function (k) {
         if (k === "interactions") return csvCell((c.interactions || []).join(";"));
+        if (k === "timeSpent") return csvCell(spentKey(c.spent));
         // Only your overrides are written; blank means "work it out from company/school".
         if (k === "penn") return c.penn === true ? "yes" : c.penn === false ? "no" : "";
         if (k === "family") return c.family === true ? "yes" : "";

@@ -1512,7 +1512,9 @@
 
   function vibeState() {
     var s = FNFake.makeState(0, 1);
-    function p(o) { return Object.assign(FNFake.makeContacts(1, Math.floor(Math.random() * 1e6))[0], { notes: "", potential: "", email: "" }, o); }
+    // Fake people come from a random seed, so clear anything logged: the card
+    // test expects Undo to leave nobody with a last conversation.
+    function p(o) { return Object.assign(FNFake.makeContacts(1, Math.floor(Math.random() * 1e6))[0], { notes: "", potential: "", email: "", interactions: [], lastContact: "" }, o); }
     s.contacts.push(p({ id: "v1", name: "Vibe One", tier: "Close", phone: "215-555-0801", email: "one@example.com", notes: "Met at the GBM, loves maps", followUp: "send the map quiz" }));
     s.contacts.push(p({ id: "v2", name: "Vibe Two", tier: "Middle", phone: "" }));
     s.contacts.push(p({ id: "v3", name: "Vibe Three", tier: "Acquaintance", phone: "" }));
@@ -1626,6 +1628,178 @@
     T.type("#qLine", "Kai Reed at the hackathon"); T.key("#qLine", "Enter");
     T.click('.justadded [data-act="togglebond"][data-val="ally"]');
     eq(ev("state.contacts[0].bonds"), ["ally"]);
+  });
+
+  /* ================= what kind of time a logged day was (v9.17) ================= */
+
+  function daysAgo(n) { return ev("addDays(today(), -" + n + ")"); }
+  function kindState() {
+    var s = FNFake.makeState(0, 1);
+    function p(o) { return Object.assign(FNFake.makeContacts(1, Math.floor(Math.random() * 1e6))[0], { notes: "", email: "", phone: "", followUp: "", interactions: [], lastContact: "", tierLog: [] }, o); }
+    s.contacts.push(p({ id: "k1", name: "Kara Lane", tier: "Middle", potential: "Strong" }));
+    s.contacts.push(p({ id: "k2", name: "Kofi Hart", tier: "Close", potential: "Some" }));
+    return s;
+  }
+
+  test("kind of time: after Log, Goal/Fun/Real talk and 1h/3h/Day are one tap each, optional, and Undo clears them", async function () {
+    await boot(kindState(), { ver: "x" });
+    T.click('.tab[data-tab="log"]');
+    T.type("#logSearch", "Kara");
+    T.click('[data-act="marktouch"][data-id="k1"]');
+    eq(ev("'spent' in byId('k1')"), false, "logging alone records no kind");
+    var row = T.$(".logrow.withkind");
+    assert(row && row.querySelector('[data-act="kindopen"][data-id="k1"]'), "the strip should open under the person just logged");
+    T.click('.kindstrip [data-act="setkind"][data-val="talk"]');
+    T.click('.kindstrip [data-act="setkind"][data-val="fun"]');
+    T.click('.kindstrip [data-act="setmins"][data-val="180"]');
+    var t = ev("today()"), want = {}; want[t] = { k: ["fun", "talk"], m: 180 };
+    eq(ev("byId('k1').spent"), want, "kinds kept in a fixed order");
+    eq(T.$('[data-act="kindopen"][data-id="k1"]').innerText, "Fun + Real talk · 3h");
+    // all three picked: the strip still fits one row of the Log list at phone width
+    T.click('.kindstrip [data-act="setkind"][data-val="goal"]');
+    var tops = T.$$(".kindstrip .chip").map(function (c) { return Math.round(c.getBoundingClientRect().top); });
+    eq(tops.filter(function (x, i, a) { return a.indexOf(x) === i; }).length, 1, "strip wrapped in the Log list");
+    eq(T.$$('.kindstrip [aria-pressed="true"]').length, 4, "picked chips say so to screen readers");
+    T.click('.kindstrip [data-act="setkind"][data-val="goal"]');
+    T.click('.kindstrip [data-act="setmins"][data-val="180"]');      // tap again clears
+    T.click('.kindstrip [data-act="setkind"][data-val="talk"]');
+    want[t] = { k: ["fun"] };
+    eq(ev("byId('k1').spent"), want);
+    // the strip folds and reopens from the row's button
+    T.click('[data-act="kindopen"][data-id="k1"]');
+    assert(!T.$(".kindstrip"), "should fold");
+    T.click('[data-act="kindopen"][data-id="k1"]');
+    assert(T.$(".kindstrip"), "should reopen");
+    // Undo the log: the day and what it was both go
+    T.click('.logrow [data-act="marktouch"][data-id="k1"]');
+    eq([ev("byId('k1').interactions"), ev("'spent' in byId('k1')")], [[], false]);
+  });
+
+  test("kind of time: Past calendar days take a kind too, and removing the day removes it", async function () {
+    var s = kindState(), d = "2026-11-03";
+    s.contacts[0].interactions = [d]; s.contacts[0].lastContact = d;
+    await boot(s, { ver: "x" });
+    T.click('.tab[data-tab="log"]');
+    T.click('[data-act="logsub"][data-val="past"]');
+    ev("calMonth = new Date(2026, 10, 1)"); T.click('[data-act="logsub"][data-val="past"]');
+    T.click('[data-act="calday"][data-val="' + d + '"]');
+    T.click('[data-act="kindopen"][data-id="k1"]');
+    T.click('.kindstrip [data-act="setkind"][data-val="goal"]');
+    T.click('.kindstrip [data-act="setmins"][data-val="360"]');
+    var want = {}; want[d] = { k: ["goal"], m: 360 };
+    eq(ev("byId('k1').spent"), want);
+    // a day that was never logged cannot be given a kind
+    ev("(function(){ var b = document.createElement('button'); b.dataset.act='setkind'; b.dataset.id='k2'; b.dataset.date='" + d + "'; b.dataset.val='fun'; document.body.appendChild(b); b.click(); b.remove(); })()");
+    eq(ev("'spent' in byId('k2')"), false);
+    T.click('[data-act="unlogday"][data-id="k1"]');
+    eq(ev("'spent' in byId('k1')"), false);
+  });
+
+  test("kind of time: the card shows the strip on the day you talked, an hours line, a Hall mark once passed, and suggests a mark", async function () {
+    var s = kindState(), k = s.contacts[0];
+    k.interactions = [daysAgo(30), daysAgo(20), daysAgo(10)]; k.lastContact = k.interactions[2];
+    k.spent = {};
+    k.interactions.forEach(function (d) { k.spent[d] = { k: ["fun"], m: 180 }; });
+    await boot(s, { ver: "x" });
+    T.click('[data-act="filter"][data-val="Middle"]');
+    T.click('.row-head[data-id="k1"]');
+    assert(!T.$(".kindfield"), "no strip on the card until you talk today");
+    eq(T.$(".row-body .timesum").innerText, "About 9 hours together · all fun");
+    var pal = T.$('.row-body [data-act="togglebond"][data-val="pal"]');
+    assert(pal.classList.contains("sugg") && pal.innerText === "Pal?", "3 fun days should suggest Pal, got " + pal.innerText);
+    assert(!T.$('.row-body [data-act="togglebond"][data-val="ally"]').classList.contains("sugg"), "no goal time, no Ally suggestion");
+    T.click('.row-body [data-act="togglebond"][data-val="pal"]');
+    eq(ev("byId('k1').bonds"), ["pal"]);
+    assert(!T.$('.row-body [data-act="togglebond"][data-val="pal"]').classList.contains("sugg"));
+    // talk today: the strip appears on the card, on one row at phone width
+    T.click('.row-body [data-act="marktouch"]');
+    var chips = T.$$(".row-body .kindfield .chip");
+    eq(chips.length, 6);
+    var tops = chips.map(function (c) { return Math.round(c.getBoundingClientRect().top); });
+    eq(tops.filter(function (x, i, a) { return a.indexOf(x) === i; }).length, 1, "strip wrapped onto more than one row");
+    T.click('.row-body .kindfield [data-act="setkind"][data-val="talk"]');
+    T.click('.row-body .kindfield [data-act="setmins"][data-val="60"]');
+    eq(T.$(".row-body .timesum").innerText, "About 10 hours together · mostly fun");
+    // past Hall's ~50h mark: shown as progress, never as a shortfall
+    ev("byId('k1').spent['" + daysAgo(40) + "'] = { k: ['goal'], m: 2400 }");
+    T.click('.row-body [data-act="setpot"][data-val="Strong"]');
+    assert(/past the ~50 hours a casual friendship usually takes/.test(T.$(".row-body .timesum").innerText), T.$(".row-body .timesum").innerText);
+    // discreet mode hides it
+    T.click(".brand");
+    assert(!T.$(".row-body .timesum"), "discreet should hide the hours");
+  });
+
+  test("ally trap: rated Middle/Close, 10h+ of only goal time, nothing else in 60 days -> Reach section; tiers never change", async function () {
+    var s = FNFake.makeState(0, 1);
+    function trapper(id, o) {
+      var c = Object.assign(FNFake.makeContacts(1, Math.floor(Math.random() * 1e6))[0], {
+        id: id, name: "Trap " + id, tier: "Middle", potential: "Strong", notes: "", email: "", phone: "", followUp: "",
+        added: daysAgo(150), tierLog: [], bonds: ["ally"] }, o || {});
+      c.interactions = [daysAgo(90), daysAgo(80), daysAgo(70), daysAgo(5)];
+      c.lastContact = c.interactions[3];
+      c.spent = {};
+      c.interactions.forEach(function (d) { c.spent[d] = { k: ["goal"], m: 180 }; });
+      return c;
+    }
+    s.contacts.push(trapper("t1"));
+    s.contacts.push(trapper("t2", { potential: "" }));                       // unrated: never in a prompt
+    s.contacts.push(trapper("t3", { bonds: ["ally", "pal"] }));              // you already call them a pal
+    s.contacts.push(trapper("t4", { tier: "Acquaintance" }));                // not Middle or Close
+    s.contacts.push(trapper("t5", { tierLog: [{ date: daysAgo(20), from: "Acquaintance", to: "Middle" }] }));   // just moved
+    var t6 = trapper("t6", { tier: "Close" });
+    t6.spent[daysAgo(80)] = { k: ["goal", "fun"], m: 180 };                  // fun, but 80 days ago
+    s.contacts.push(t6);
+    var t7 = trapper("t7");
+    t7.spent[daysAgo(5)] = { k: ["talk"], m: 60 };                           // real talk 5 days ago
+    s.contacts.push(t7);
+    await boot(s, { ver: "x" });
+    var tiers = ev("state.contacts.map(function (c) { return c.tier; })");
+    eq(ev("allyTrapList().map(function (c) { return c.id; })").sort(), ["t1", "t6"]);
+    T.click('.tab[data-tab="reconnect"]');
+    assert(/Only goal time so far/i.test(T.text()), "section missing");
+    var why = T.$$(".logrow.reach").filter(function (r) { return r.querySelector('[data-id="t1"]'); })[0].querySelector(".reach-why").innerText;
+    eq(why, "About 12 hours together, all goal time");
+    // log t1 from Reach, then say it was fun: off the list
+    T.click('.logrow.reach [data-act="marktouch"][data-id="t1"]');
+    T.click('#toast [data-act="kindgo"]');
+    eq([ev("tab"), ev("logSub")], ["log", "daily"]);
+    T.click('.kindstrip [data-act="setkind"][data-val="fun"]');
+    eq(ev("allyTrapList().map(function (c) { return c.id; })"), ["t6"]);
+    eq(ev("state.contacts.map(function (c) { return c.tier; })"), tiers, "nothing may change a tier");
+  });
+
+  test("kind of time survives backup and CSV, merges as a union, and sync lets the newer copy decide a shared day", async function () {
+    var s = kindState();
+    s.contacts[0].interactions = ["2026-11-01", "2026-11-02"];
+    s.contacts[0].spent = { "2026-11-01": { k: ["fun"], m: 60 }, "2026-11-02": { m: 180 } };
+    s.contacts[1].interactions = ["2026-11-01", "2026-11-05"];
+    s.contacts[1].spent = { "2026-11-01": { k: ["talk", "goal"], m: 180 }, "2026-11-05": { k: ["goal"] } };
+    await boot(s, { ver: "x" });
+    eq(ev("byId('k2').spent['2026-11-01'].k"), ["goal", "talk"], "loading puts kinds in order");
+    var before = ev("JSON.stringify(state)");
+    ev("applyRestored(parseBackup(backupString()))");
+    eq(ev("JSON.stringify(state)"), before, "backup round trip");
+    eq(ev("parseCSV(csvString()).map(function (c) { return c.spent; })"), [ev("byId('k1').spent"), ev("byId('k2').spent")], "CSV round trip");
+    eq(ev("parseCSV('name,timeSpent\\nX,2026-01-02=fun+bogus/60;junk;2026-01-03=/9999\\n')[0].spent"), { "2026-01-02": { k: ["fun"], m: 60 } });
+    // merging two copies of one person keeps every day, kinds combined
+    ev("absorb(byId('k1'), byId('k2'))");
+    eq(ev("byId('k1').spent"), {
+      "2026-11-01": { k: ["goal", "fun", "talk"], m: 180 },
+      "2026-11-02": { m: 180 },
+      "2026-11-05": { k: ["goal"] } });
+    // sync: same person on two devices
+    var local = { contacts: [{ id: "p", updatedAt: "2026-12-02T00:00:00Z", interactions: ["2026-11-01"], tierLog: [],
+                               spent: { "2026-11-01": { k: ["fun"] } } }], deleted: [] };
+    var remote = { contacts: [{ id: "p", updatedAt: "2026-12-01T00:00:00Z", interactions: ["2026-11-01", "2026-11-09"], tierLog: [],
+                                spent: { "2026-11-01": { k: ["fun", "goal"] }, "2026-11-09": { m: 60 } } }], deleted: [] };
+    var merged = ev("FNSync.merge(" + JSON.stringify(local) + ", " + JSON.stringify(remote) + ", '2026-12-01T12:00:00Z')");
+    eq(merged.contacts[0].spent, { "2026-11-01": { k: ["fun"] }, "2026-11-09": { m: 60 } },
+       "the newer copy took Goal off Nov 1; the other device's Nov 9 is kept");
+    // an old copy with a junk entry loads cleanly
+    var junk = kindState();
+    junk.contacts[0].spent = { "2026-10-10": "junk", "2026-10-11": { k: ["fun", "nope"], m: 99999 } };
+    await boot(junk, { ver: "x" });
+    eq(ev("byId('k1').spent"), { "2026-10-11": { k: ["fun"] } });
   });
 
   test("Penn only is remembered between opens", async function () {

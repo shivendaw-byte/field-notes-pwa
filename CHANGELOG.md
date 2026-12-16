@@ -1,5 +1,13 @@
 # Changelog
 
+## 9.17 — 2026-12-16
+- What kind of time: after you log someone, one optional row of Goal / Fun / Real talk (any mix) and 1h / 3h / Day. It opens under the person you just logged on the Log tab, on their card for the day, and on any Past day through "+ Kind". Skip it and logging works exactly as before.
+- The open card shows "About 14 hours together · mostly fun", and says so once you pass a mark from Hall's 2018 study (~50h casual friend, ~90h friend, 200h+ close). Hidden in discreet mode.
+- Three days of one kind suggest the matching mark: "Pal?" with a dashed outline. You still tap it yourself.
+- Reach: "Only goal time so far" lists rated Middle and Close people with 10+ hours of nearly all goal time and no fun or real talk in 60 days.
+- Kinds go through backup, CSV (timeSpent column), merging duplicates and sync.
+- Tests: fixed a flaky card test whose fake people sometimes had logged days.
+
 ## 9.16 — 2026-12-16
 - Select bar: + Ally, + Pal, + Companion mark many people at once. They only add (someone already an ally stays one), and Undo puts everyone back exactly.
 - The Select bar is now three labelled lines (Move to, Mark as, Or) and stays under half a phone screen.
