@@ -648,9 +648,9 @@ details.rowmore > summary .n { color: var(--dim); font-size: 12px; overflow: hid
 /* Keep the open card short at phone width: one row of actions, potential on one row. */
 .quickacts { gap: 6px; }
 .quickacts .qa { flex: 1 1 auto; min-width: 0; padding: 0 10px; white-space: nowrap; font-size: 13.5px; }
-.row-body .chip { padding-left: 8px; padding-right: 8px; }
-.row-body .chips { gap: 5px; }
-.row-body .chipgap { margin: 0; }
+.row-body .chip, .sortcard .chip { padding-left: 8px; padding-right: 8px; }
+.row-body .chips, .sortcard .chips, .sortcard .caprow { gap: 5px; }
+.row-body .chipgap, .sortcard .chipgap { margin: 0; }
 details.rowmore > summary .sm-t { white-space: nowrap; color: var(--text); }
 details.rowmore > summary .n { flex: 1; min-width: 0; }
 .row-body > .field { margin-top: 10px; }

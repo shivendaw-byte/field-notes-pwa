@@ -1029,8 +1029,11 @@
     assert(html.indexOf('data-act="sortpenn"') < html.indexOf('data-act="queuetier"'), "Penn should come before the tiers");
     assert(html.indexOf('data-act="queuetier"') < html.indexOf('data-act="setco"'), "tiers should come before the details");
     assert(card.querySelector("details.more [data-act='setco']"), "details should be folded");
-    var top = card.querySelector('[data-act="queuetier"]').getBoundingClientRect().top - card.getBoundingClientRect().top;
-    assert(top < 260, "tier buttons are " + Math.round(top) + "px down the card");
+    // No scrolling to save someone: every tier button is on screen on a small
+    // iPhone (667px tall) when the Add tab opens.
+    var tiers = card.querySelectorAll('[data-act="queuetier"]');
+    var bottom = tiers[tiers.length - 1].getBoundingClientRect().bottom;
+    assert(bottom < 667, "last tier button ends " + Math.round(bottom) + "px down the screen");
     var a = T.$(".queue-name").innerText;
     T.click('.card [data-act="togglefamily"]');
     eq([byName(a).family, byName(a).pending], [true, true], "Family should save without leaving the person");
@@ -1038,6 +1041,27 @@
     assert(T.$(".queue-name .tag.fam"), "Family badge should show next to the name");
     T.click('[data-act="queuetier"][data-val="Close"]');
     assert(!T.$('.card [data-act="togglefamily"]').classList.contains("on"), "Family carried over to the next person");
+  });
+
+  test("sort queue: Ally, Pal, Companion per person, before the tier tap, tiers still near the top", async function () {
+    await boot(queueState(3), { ver: "x" });
+    T.click('.tab[data-tab="add"]');
+    var card = T.$(".queue-name").closest(".card");
+    var html = card.innerHTML;
+    assert(html.indexOf('data-act="togglebond"') !== -1 && html.indexOf('data-act="togglebond"') < html.indexOf('data-act="queuetier"'),
+      "the three should come before the tier buttons");
+    var tiers = card.querySelectorAll('[data-act="queuetier"]');
+    var bottom = tiers[tiers.length - 1].getBoundingClientRect().bottom;
+    assert(bottom < 667, "last tier button ends " + Math.round(bottom) + "px down the screen");
+    var a = T.$(".queue-name").innerText;
+    T.click('.card [data-act="togglebond"][data-val="pal"]');
+    T.click('.card [data-act="togglebond"][data-val="ally"]');
+    eq([byName(a).bonds, byName(a).pending], [["ally", "pal"], true], "marks should save without leaving the person");
+    eq(T.$(".queue-name").innerText.indexOf(a), 0, "should still be the same person");
+    T.click('[data-act="queuetier"][data-val="Middle"]');
+    var saved = byName(a);
+    eq([saved.tier, saved.pending, saved.bonds, saved.school], ["Middle", false, ["ally", "pal"], "Penn"]);
+    assert(T.$$('.card [data-act="togglebond"].on').length === 0, "marks carried over to the next person");
   });
 
   test("Sort one by one: from Just imported or from Select, into the queue, with undo", async function () {

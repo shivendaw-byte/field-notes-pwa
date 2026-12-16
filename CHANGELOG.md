@@ -1,5 +1,8 @@
 # Changelog
 
+## 9.15 — 2026-12-16
+- Sort queue: Ally, Pal and Companion sit in the same row as Save as Penn and Family, above the tier buttons. They are set per person (they reset for the next one), so tap them before the tier, which saves and moves on. Every tier button is still on screen without scrolling on a 667px-tall phone.
+
 ## 9.14 — 2026-12-16 — allies, pals, companions; a shorter card
 - From Adam Grant's Vibe (2026): mark anyone as an Ally (goals together), a Pal (fun together) and/or a Companion (you confide in each other). Any mix, independent of tier. Shown as a badge on the row, hidden in discreet mode.
 - Tiering has a Vibe view: Allies, Pals, Companions across every tier, everyone who is all three, and the people Middle and closer you have not marked yet.

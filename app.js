@@ -100,7 +100,7 @@
     return setting("showSub", "on") === "on" ? '<p class="sub">' + text + "</p>" : "";
   }
 
-  var APP_VERSION = "9.14";
+  var APP_VERSION = "9.15";
   /* Test mode exists only on a local dev server with ?fntest=1. It uses its
      own storage key so the test suite can never read or write real contacts. */
   var TEST = /[?&]fntest=1/.test(location.search) &&
@@ -2224,11 +2224,19 @@
                 (sortPennOn() ? "✓ Save as Penn" : "Save as Penn") + "</button>" +
               '<button class="chip famchip' + (isFamily(cur) ? " on" : "") + '" data-act="togglefamily" data-id="' + cur.id + '">' +
                 (isFamily(cur) ? "✓ Family" : "Family") + "</button>" +
+              /* Grant's three, per person like Family: tap before the tier,
+                 because the tier tap saves and moves to the next person. */
+              '<span class="chipgap" aria-hidden="true"></span>' +
+              BONDS.map(function (b) {
+                var on = hasBond(cur, b.key);
+                return '<button class="chip bondchip b-' + b.key + (on ? " on" : "") + '" data-act="togglebond" data-id="' + cur.id +
+                  '" data-val="' + b.key + '" title="' + b.label + ": " + b.blurb + '">' + (on ? "✓ " : "") + b.label + "</button>";
+              }).join("") +
             "</div>" +
             '<p class="hint" style="margin:6px 0 0">' + (sortPennOn()
-              ? "Everyone you save here gets School: Penn. Stays on until you turn it off."
-              : "Off. Each person keeps whatever Penn they already have.") + "</p>" +
-            '<div class="field"><label class="f">Save as — one tap saves and shows the next person</label><div class="chips">' +
+              ? "Penn stays on for everyone you save."
+              : "Penn is off.") + "</p>" +
+            '<div class="field"><label class="f">Save as — one tap, then the next person</label><div class="chips">' +
               TIERS.map(function (t) { return '<button class="chip" data-t="' + t + '" data-act="queuetier" data-val="' + t + '">' + t + "</button>"; }).join("") +
             "</div></div>" +
             '<div class="queue-nav">' +
