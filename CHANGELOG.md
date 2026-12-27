@@ -1,5 +1,11 @@
 # Changelog
 
+## 9.19 — 2026-12-27
+- Settings -> Merge notes: "Merge from link" (or choose a backup file) takes only the notes from a Field Notes backup and adds them to the same people here, matched by contact id. Nobody is added or removed, and tiers, numbers, history and settings are not touched.
+- A preview says how many contacts will change, with each note now and after, before anything is saved. Undo afterwards.
+- Where both notes differ, the one on this device is kept and the missing part is added after it.
+- GitHub file links and single-file Gist links work as pasted. Backup files fetched by link are never cached by the app.
+
 ## 9.18 — 2026-12-23
 - Memory review: go through people one at a time (Close, Dawg and Middle, then Networking, then Penn acquaintances). Each person shows name, tier, school, company and current note, with four optional boxes: how we met, what I remember, what they care about, one follow-up idea.
 - Answers are added to that person's notes, below what was there. The old note is never changed. Back takes the last save out again.

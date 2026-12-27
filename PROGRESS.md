@@ -87,7 +87,11 @@ One entry per release. Newest last.
 - Shipped: see CHANGELOG. Data: `c.review = { s: "done" | "skip", at }`; half-typed answers sit under a separate storage key ending in `.review`.
 - Tests: 108 of 108 pass (6 new).
 
+## v9.19 — merge notes only (2026-12-27)
+- Shipped: Settings -> Merge notes, from a link or a backup file. Matched by contact id, notes only, preview with counts first, Undo after. The service worker skips no-store requests so a linked backup is never cached.
+- Tests: 113 of 113 pass (5 new). Not tried on an iPhone before release.
+
 ## Where things stand
-- Live version: **9.17** on https://field-notes-two-blond.vercel.app and https://field-notes-pwa-gules.vercel.app.
-- On your phone: open the app once. It reloads itself and shows "Updated to v9.17". Check the bottom of the Add tab.
+- Live version: **9.19** on https://field-notes-two-blond.vercel.app and https://field-notes-pwa-gules.vercel.app.
+- On your phone: open the app once. It reloads itself and shows "Updated to v9.19". Check the bottom of the Add tab.
 - Open: real Upstash sync test (DECISIONS.md 11). Suggested: delete the Vercel project you do not use (DECISIONS.md 1).

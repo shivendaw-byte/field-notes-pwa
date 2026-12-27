@@ -49,6 +49,7 @@ The idea behind it: a contact list tells you who you know. Field Notes tells you
 - Stored in this browser on this device (`localStorage`). The app ships with no contacts in it.
 - **Back up:** Settings -> Backup -> "Save a full backup" writes a JSON file that restores everything exactly. CSV export is for spreadsheets.
 - **Import:** Settings -> Backup -> choose a CSV, VCF or backup file. One tap adds everyone new as Acquaintance. People already in the app keep their tier.
+- **Merge notes only:** Settings -> Merge notes -> paste a link to a backup file, or choose one. Only notes change, matched by contact id, with a preview first and Undo after. The link must open the file itself and the site must allow other apps to read it (raw GitHub and Gist links do; Google Drive and iCloud links usually do not, so download those and choose the file).
 - **Contacts file from your phone** (`.vcf`): repeated cards are combined, people already here are not added again (only their empty fields are filled in), and "Add the Penn people" brings in just the new Penn ones. Contact files are in `.gitignore`; never commit one.
 - **Updates** keep your data. Before a new version first runs, the app saves a copy of the data as it was; Settings -> About -> "Go back to that copy" restores it.
 - Bulk actions (import, move, tag, delete) all have Undo.

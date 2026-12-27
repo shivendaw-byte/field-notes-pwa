@@ -100,7 +100,7 @@
     return setting("showSub", "on") === "on" ? '<p class="sub">' + text + "</p>" : "";
   }
 
-  var APP_VERSION = "9.18";
+  var APP_VERSION = "9.19";
   /* Test mode exists only on a local dev server with ?fntest=1. It uses its
      own storage key so the test suite can never read or write real contacts. */
   var TEST = /[?&]fntest=1/.test(location.search) &&
@@ -143,6 +143,9 @@
   var lastDeleted = null, undoTimer = null;
   var importPreview = null;
   var lastImport = null;              // { batch, ids } for the undo toast
+  var notesPreview = null;            // { notes: {id: text} } while reviewing a notes merge
+  var notesLink = "", notesMsg = "", notesBusy = false, notesReq = 0;
+  var lastNotesMerge = null;          // [{ id, before, after }] for the undo toast
   var selectMode = false, selected = {}, lastMove = null;
   var lastTagged = null, lastFollow = null, lastMerge = null;
   var syncBusy = false, syncMsg = "", syncTimer = null, syncBad = false;
@@ -1803,12 +1806,14 @@
         "</p>" +
       "</div>" +
 
+      notesCardHTML() +
+
       syncCardHTML() +
 
       '<div class="card"><h3>About</h3>' +
         '<p class="note">Field Notes v' + APP_VERSION + '</p>' +
         '<p class="hint">Contacts never leave this device unless you turn on sync, and sync uploads only ' +
-        'ciphertext. Nothing is sent anywhere else.</p>' +
+        'ciphertext. Merging notes from a link only downloads. Nothing is sent anywhere else.</p>' +
         (rollbackInfo()
           ? '<p class="hint">A copy of your data from before the last update (' + esc(rollbackInfo()) + ') is kept on this device.</p>' +
             '<div class="field"><button class="btn-ghost sm" data-act="rollback">Go back to that copy</button></div>'
@@ -2736,6 +2741,7 @@
       review ? viewReview() :
       cleanup ? viewCleanup() :
       importPreview ? viewImportPreview() :
+      notesPreview ? viewNotesPreview() :
       tab === "tiering" ? viewTiering() :
       tab === "settings" ? viewSettings() :
       tab === "insights" ? viewInsights() :
@@ -2771,6 +2777,10 @@
     }
     var fi = document.getElementById("fileIn");
     if (fi) fi.addEventListener("change", handleFile);
+    var nf = document.getElementById("notesFile");
+    if (nf) nf.addEventListener("change", handleNotesFile);
+    var nl = document.getElementById("notesLink");
+    if (nl) nl.addEventListener("input", function () { notesLink = nl.value; });
 
     renderNudge();
     window.__FIELD_NOTES_READY = true;
@@ -2797,7 +2807,7 @@
     var i = c ? coldInfo(c) : null;
     // Never over the Add tab (it would sit on what you are typing) or the
     // Reach tab (the same person is already in the list underneath).
-    if (!c || !i || !i.cold || tab === "add" || tab === "reconnect" || importPreview || cleanup || review) { host.hidden = true; host.innerHTML = ""; return; }
+    if (!c || !i || !i.cold || tab === "add" || tab === "reconnect" || importPreview || notesPreview || cleanup || review) { host.hidden = true; host.innerHTML = ""; return; }
     host.hidden = false;
     host.innerHTML =
       '<div class="nudge-body">' +
@@ -2880,6 +2890,7 @@
     if (tabBtn) {
       tab = tabBtn.dataset.tab; selectMode = false; selected = {}; openId = null;
       importPreview = null; cleanup = null; review = null; orderSnapshot = null; listLimit = LIST_STEP;
+      closeNotesMerge();
       render();
       focusCapture();
       return;
@@ -3277,6 +3288,10 @@
       }
       case "opendupes": cleanup = { filter: "dupes", marked: {}, q: "" }; tab = "settings"; render(); break;
       case "undoimport": undoImport(); break;
+      case "noteslink": fetchNotesLink(); break;
+      case "notesapply": applyNotesMerge(); break;
+      case "notescancel": closeNotesMerge(); render(); toast("Nothing was changed"); break;
+      case "undonotes": undoNotesMerge(); break;
       case "undomove": undoMove(); break;
       case "selmode": selectMode = !selectMode; selected = {}; openId = null; render(); break;
       case "selpick":
@@ -3389,7 +3404,7 @@
         }
         break;
 
-      case "opensettings": tab = "settings"; openId = null; importPreview = null; cleanup = null; review = null; render(); break;
+      case "opensettings": tab = "settings"; openId = null; importPreview = null; cleanup = null; review = null; closeNotesMerge(); render(); break;
       case "setsub":
         state.settings.subtitle[val] = !state.settings.subtitle[val];
         commit();
@@ -3523,6 +3538,7 @@
 
   document.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && e.target.id === "qLine") { e.preventDefault(); quickAdd(); }
+    if (e.key === "Enter" && e.target.id === "notesLink") { e.preventDefault(); fetchNotesLink(); }
   });
 
   function val(id) {
@@ -4022,6 +4038,184 @@
     state = migrate(s);
     orderSnapshot = null; openId = null; nudgeFor = null;
     save(); render(); scheduleSync();
+  }
+
+  /* ---------- merge notes only, from a link or a backup file ----------
+     Matches people by contact id and touches nothing but `notes` (plus
+     updatedAt, so sync carries the change). Never adds or removes anyone. */
+  function notesCardHTML() {
+    return '<div class="card"><h3>Merge notes</h3>' +
+      '<p class="note">Takes only the notes from a Field Notes backup and adds them to the same people here. ' +
+      'Tiers, numbers, history and newer edits stay as they are. You see what changes first.</p>' +
+      '<div class="field"><label class="f">Link to a backup file</label>' +
+        '<input type="url" id="notesLink" value="' + esc(notesLink) + '" placeholder="https://" autocapitalize="off" autocorrect="off" spellcheck="false"></div>' +
+      '<div class="field"><button class="btn-ghost" data-act="noteslink"' + (notesBusy ? " disabled" : "") + ">" +
+        (notesBusy ? "Getting the file\u2026" : "Merge from link") + "</button></div>" +
+      '<div class="field"><label class="f">Or choose a backup file to merge notes from</label>' +
+        '<input type="file" id="notesFile" accept=".json,application/json"></div>' +
+      '<p class="note" id="notesStatus" role="status">' + esc(notesMsg) + "</p>" +
+      '<p class="hint">Anyone who has the link can read the file, so take it down when you are done.</p>' +
+    "</div>";
+  }
+  function closeNotesMerge() { notesPreview = null; notesMsg = ""; notesBusy = false; notesReq++; }
+
+  /* True when `piece` appears in `text` as whole words, so "copy 1" is not
+     found inside "copy 10". */
+  function hasWhole(text, piece) {
+    var word = /[a-z0-9\u00c0-\uffff]/i, at = text.indexOf(piece);
+    while (at !== -1) {
+      var before = text.charAt(at - 1), after = text.charAt(at + piece.length);
+      if (!(word.test(before) && word.test(piece.charAt(0))) &&
+          !(word.test(after) && word.test(piece.charAt(piece.length - 1)))) return true;
+      at = text.indexOf(piece, at + 1);
+    }
+    return false;
+  }
+  /* What this phone's note becomes. The file's version is used only when it
+     already contains everything written here; otherwise the note here stays
+     word for word and only the missing pieces are added after it. */
+  function mergedNotes(mine, theirs) {
+    mine = String(mine || ""); theirs = String(theirs || "").replace(/\r\n?/g, "\n").trim();
+    var m = mine.replace(/\r\n?/g, "\n").trim();
+    if (!theirs || hasWhole(m, theirs)) return mine;
+    if (!m || hasWhole(theirs, m)) return theirs;
+    function pieces(s) { return s.split(/\n| \u00b7 /).map(function (x) { return x.trim(); }).filter(Boolean); }
+    var got = pieces(theirs);
+    if (pieces(m).every(function (p) { return got.indexOf(p) !== -1; })) return theirs;
+    var missing = got.filter(function (p, i) { return !hasWhole(m, p) && got.indexOf(p) === i; });
+    if (!missing.length) return mine;
+    var sep = /\n/.test(m + theirs) ? "\n" : " \u00b7 ";
+    return mine.replace(/\s*$/, "") + sep + missing.join(sep);
+  }
+  /* Worked out from the live data every time, so anything edited or synced
+     while the preview is open is respected. */
+  function planNotesMerge(notes) {
+    var plan = { changes: [], same: 0, notHere: 0 }, here = Object.create(null);
+    state.contacts.forEach(function (c) {
+      here[c.id] = 1;
+      if (!(c.id in notes)) return;
+      var after = mergedNotes(c.notes, notes[c.id]);
+      if (after === String(c.notes || "")) plan.same++;
+      else plan.changes.push({ id: c.id, name: c.name, before: c.notes, after: after });
+    });
+    Object.keys(notes).forEach(function (id) { if (!here[id]) plan.notHere++; });
+    return plan;
+  }
+  function openNotesPreview(text) {
+    // Moved to another screen while it loaded: do not pop up over it.
+    if (!document.getElementById("notesLink")) { closeNotesMerge(); return; }
+    var s = parseBackup(text);
+    notesBusy = false;
+    if (!s) {
+      notesMsg = /^\s*</.test(text) ? "That link opened a web page, not the backup file itself. Use the direct (raw) link to the file."
+                                    : "That is not a Field Notes backup.";
+      render(); return;
+    }
+    var notes = Object.create(null);
+    s.contacts.forEach(function (c) {
+      if (c && c.id && !(c.notes && typeof c.notes !== "string")) notes[c.id] = c.notes || "";
+    });
+    notesMsg = "";
+    notesPreview = { notes: notes };
+    render();
+    window.scrollTo(0, 0);
+  }
+  function handleNotesFile(e) {
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    var req = ++notesReq, reader = new FileReader();
+    notesBusy = false;
+    reader.onload = function (ev) { if (req === notesReq) openNotesPreview(String(ev.target.result || "")); };
+    reader.onerror = function () { if (req === notesReq) { notesMsg = "Could not read that file."; render(); } };
+    reader.readAsText(f);
+  }
+  /* GitHub and Gist page links point at a web page; use the file behind them. */
+  function directLink(raw) {
+    var u;
+    try { u = new URL(String(raw || "").trim()); } catch (e) { return ""; }
+    if (u.protocol !== "https:" && !(u.protocol === "http:" && u.origin === location.origin)) return "";
+    var m;
+    if (u.hostname === "github.com" && (m = u.pathname.match(/^\/([^/]+\/[^/]+)\/(?:blob|raw)\/(.+)$/))) {
+      return "https://raw.githubusercontent.com/" + m[1] + "/" + m[2] + u.search;
+    }
+    if (u.hostname === "gist.github.com" && (m = u.pathname.match(/^\/([^/]+\/[0-9a-f]+)\/?$/i))) {
+      return "https://gist.githubusercontent.com/" + m[1] + "/raw";
+    }
+    return u.href;
+  }
+  function fetchNotesLink() {
+    if (notesBusy) return;
+    var box = document.getElementById("notesLink");
+    if (box) notesLink = box.value.trim();
+    var url = directLink(notesLink);
+    if (!url) { notesMsg = "Paste a full link that starts with https://"; render(); return; }
+    var req = ++notesReq, ctl = new AbortController();
+    var timer = setTimeout(function () { ctl.abort(); }, 30000);
+    notesBusy = true; notesMsg = ""; render();
+    fetch(url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: ctl.signal })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.text();
+      })
+      .then(function (text) {
+        clearTimeout(timer);
+        if (req === notesReq) openNotesPreview(text);
+      })
+      .catch(function (err) {
+        clearTimeout(timer);
+        if (req !== notesReq) return;
+        notesBusy = false;
+        var http = /^HTTP (\d+)/.exec(err && err.message || "");
+        notesMsg = http ? "That link did not work (error " + http[1] + "). Check that it is still up and does not need a login."
+          : err && err.name === "AbortError" ? "That link took too long. Try again, or choose the file instead."
+          : "Could not read that link. You may be offline, or the site does not let other apps read its files " +
+            "(Google Drive and iCloud links usually do not). Download the file and choose it below instead.";
+        render();
+      });
+  }
+  function viewNotesPreview() {
+    var p = planNotesMerge(notesPreview.notes), n = p.changes.length;
+    function ppl(k) { return k + (k === 1 ? " contact" : " contacts"); }
+    return '<div class="eyebrow">Review before merging</div><h2>' + (n ? ppl(n) + " will change" : "Nothing to change") + "</h2>" +
+      '<p class="sub">Nothing has been saved yet. Only notes are touched.</p>' +
+      '<div class="card">' +
+        '<p class="note">' +
+          (p.same ? ppl(p.same) + (p.same === 1 ? " needs" : " need") + " no change. " : "") +
+          (p.notHere ? ppl(p.notHere) + " in the file " + (p.notHere === 1 ? "is" : "are") + " not on this device and will be left out. " : "") +
+          (n ? "Where a note differs, yours is kept and the missing part is added after it. Text you deleted here since that backup can come back, so check the list." : "") +
+        "</p>" +
+        (n ? '<div class="field"><button class="btn" data-act="notesapply">Merge notes into ' + ppl(n) + "</button></div>" : "") +
+        '<div class="field"><button class="btn-ghost" data-act="notescancel">' + (n ? "Cancel" : "Back to settings") + "</button></div>" +
+      "</div>" +
+      (n ? '<details class="pvmore"><summary>See the new notes</summary>' + p.changes.map(function (x) {
+        return '<div class="card notes-diff"><h3>' + esc(x.name || "No name") + "</h3>" +
+          (String(x.before || "").trim() ? '<p class="hint">Now: ' + esc(x.before) + "</p>" : '<p class="hint">Now: no notes</p>') +
+          '<p class="note">After: ' + esc(x.after) + "</p></div>";
+      }).join("") + "</details>" : "");
+  }
+  function applyNotesMerge() {
+    if (!notesPreview) return;
+    var changes = planNotesMerge(notesPreview.notes).changes;
+    changes.forEach(function (x) { var c = byId(x.id); c.notes = x.after; touch(c); });
+    closeNotesMerge();
+    notesLink = "";
+    if (!changes.length) { render(); toast("Nothing to change"); return; }
+    lastNotesMerge = changes;
+    commit();
+    toast("Merged notes into " + changes.length + (changes.length === 1 ? " contact" : " contacts"), "Undo", "undonotes");
+  }
+  /* Puts each note back, unless it was edited again after the merge. */
+  function undoNotesMerge() {
+    if (!lastNotesMerge) { toast("Nothing to undo"); return; }
+    var n = 0;
+    lastNotesMerge.forEach(function (x) {
+      var c = byId(x.id);
+      if (!c || c.notes !== x.after) return;
+      c.notes = x.before; touch(c); n++;
+    });
+    lastNotesMerge = null;
+    commit();
+    toast("Put back " + n + (n === 1 ? " note" : " notes"));
   }
 
   /* ---------- one-step rollback copy ---------- */

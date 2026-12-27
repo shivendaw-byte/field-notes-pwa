@@ -1,5 +1,5 @@
 /* Field Notes service worker — offline-first app shell */
-var CACHE = 'field-notes-v37';
+var CACHE = 'field-notes-v38';
 var ASSETS = [
   './', './index.html', './styles.css', './app.js', './data.js',
   './sync.js', './manifest.json', './icons/icon-192.png', './icons/icon-512.png',
@@ -36,6 +36,10 @@ self.addEventListener('fetch', function (e) {
   // Sync is live data — never cache it, or the app would keep replaying a
   // stale snapshot and silently lose edits made on the other device.
   if (url.pathname.indexOf('/api/') === 0) return;
+
+  // Merging notes from a link asks for no-store: a backup file must never be
+  // kept in this cache or served from an old copy.
+  if (e.request.cache === 'no-store') return;
 
   // Navigations: network first, fall back to cached shell so the app opens offline.
   if (e.request.mode === 'navigate') {

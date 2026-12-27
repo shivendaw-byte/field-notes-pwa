@@ -1898,6 +1898,135 @@
     eq(rows.filter(function (r) { return r.name === "Close Bea"; })[0].notes, 'One, "two"\nThree');
   });
 
+  /* ================= merge notes only (v9.19) ================= */
+
+  function notesState() {
+    var s = FNFake.makeState(6, 12);
+    ["", "Met at club", "Likes tennis", "Mine only", "copy 1", "Same"].forEach(function (n, i) {
+      s.contacts[i].id = "n" + i; s.contacts[i].notes = n;
+    });
+    return s;
+  }
+  // A backup of the same people with other notes, and every other field wrecked.
+  function notesBackup() {
+    var s = notesState();
+    s.contacts.forEach(function (c) { c.name = "WRONG"; c.tier = "Networking"; c.phone = "000"; c.interactions = []; c.updatedAt = "2099-01-01T00:00:00Z"; });
+    ["From file", "Met at club \u00b7 Studies bio", "Plays chess", "", "copy 10", "Same"].forEach(function (n, i) { s.contacts[i].notes = n; });
+    s.contacts.push(Object.assign({}, s.contacts[0], { id: "stranger", notes: "not here" }));
+    s.settings = { junk: true };
+    return JSON.stringify({ app: "field-notes", state: s });
+  }
+  var NOTES_WANT = ["From file", "Met at club \u00b7 Studies bio", "Likes tennis \u00b7 Plays chess", "Mine only", "copy 1 \u00b7 copy 10", "Same"];
+  function exceptNotes() {
+    return ev("JSON.stringify([state.settings, state.deleted, state.contacts.map(function (c) { var o = Object.assign({}, c); delete o.notes; delete o.updatedAt; return o; })])");
+  }
+  function allNotes() { return ev("state.contacts.map(function (c) { return c.notes; })"); }
+  function pickNotesFile(textContent) {
+    T.click('[data-act="opensettings"]');
+    var fi = T.$("#notesFile");
+    fi.files = csvFile(T.app(), textContent, "b.json");
+    fi.dispatchEvent(new (T.app().Event)("change"));
+    return wait(120);
+  }
+  function fakeFetch(status, body) {
+    var calls = [];
+    T.app().fetch = function (u, o) {
+      calls.push({ url: u, opts: o });
+      return body === null ? Promise.reject(new TypeError("Load failed"))
+        : Promise.resolve({ ok: status === 200, status: status, text: function () { return Promise.resolve(body); } });
+    };
+    return calls;
+  }
+
+  test("merge notes from a file: preview first, only notes change, undo restores", async function () {
+    await boot(notesState(), { ver: "x" });
+    var rest = exceptNotes(), before = allNotes(), stamp = ev("byId('n5').updatedAt");
+    await pickNotesFile(notesBackup());
+    assert(/4 contacts will change/.test(T.text()), "count missing: " + T.text().slice(0, 300));
+    assert(/2 contacts need no change/.test(T.text()) && /1 contact in the file is not on this device/.test(T.text()), T.text().slice(0, 400));
+    eq(allNotes(), before, "changed before confirming");
+    T.click('[data-act="notesapply"]');
+    eq(allNotes(), NOTES_WANT);
+    eq(exceptNotes(), rest, "something other than notes changed");
+    eq(T.stored().contacts.map(function (c) { return c.notes; }), NOTES_WANT, "not saved");
+    eq(ev("byId('n5').updatedAt"), stamp, "an unchanged person was stamped as edited");
+    T.click('[data-act="undonotes"]');
+    eq(allNotes(), before);
+    eq(exceptNotes(), rest);
+  });
+
+  test("merge notes: merging the same file twice changes nothing the second time; cancel changes nothing", async function () {
+    await boot(notesState(), { ver: "x" });
+    var before = ev("JSON.stringify(state)");
+    await pickNotesFile(notesBackup());
+    T.click('[data-act="notescancel"]');
+    eq(ev("JSON.stringify(state)"), before);
+    await pickNotesFile(notesBackup());
+    T.click('[data-act="notesapply"]');
+    await pickNotesFile(notesBackup());
+    assert(/Nothing to change/.test(T.text()));
+    assert(!T.$('[data-act="notesapply"]'), "no merge button when nothing changes");
+  });
+
+  test("merge notes: an edit made while the preview is open, or after merging, is kept", async function () {
+    await boot(notesState(), { ver: "x" });
+    await pickNotesFile(notesBackup());
+    ev("byId('n0').notes = 'Typed just now'; commitQuiet()");
+    T.click('[data-act="notesapply"]');
+    eq(ev("byId('n0').notes"), "Typed just now \u00b7 From file");
+    ev("byId('n2').notes = 'Edited after'; commitQuiet()");
+    T.click('[data-act="undonotes"]');
+    eq(ev("byId('n2').notes"), "Edited after", "undo wiped a newer edit");
+    eq(ev("byId('n0').notes"), "Typed just now");
+  });
+
+  test("merge notes from a link: GitHub page links use the raw file, nothing is cached or sent", async function () {
+    await boot(notesState(), { ver: "x" });
+    T.click('[data-act="opensettings"]');
+    var calls = fakeFetch(200, notesBackup());
+    T.type("#notesLink", "https://github.com/me/repo/blob/main/b.json");
+    T.click('[data-act="noteslink"]');
+    await wait(80);
+    eq(calls[0].url, "https://raw.githubusercontent.com/me/repo/main/b.json");
+    eq([calls[0].opts.cache, calls[0].opts.credentials, calls[0].opts.referrerPolicy], ["no-store", "omit", "no-referrer"]);
+    T.click('[data-act="notesapply"]');
+    eq(allNotes(), NOTES_WANT);
+    eq(ev("directLink('https://gist.github.com/me/abc123')"), "https://gist.githubusercontent.com/me/abc123/raw");
+  });
+
+  test("merge notes from a link: bad links explain themselves and change nothing; leaving cancels", async function () {
+    await boot(notesState(), { ver: "x" });
+    var before = ev("JSON.stringify(state)");
+    async function attempt(link, status, body, want) {
+      T.click('[data-act="opensettings"]');
+      fakeFetch(status, body);
+      T.type("#notesLink", link);
+      T.click('[data-act="noteslink"]');
+      await wait(60);
+      assert(want.test(T.$("#notesStatus").textContent), link + ": " + T.$("#notesStatus").textContent);
+      eq(T.$("#notesLink").value, link, "the link should stay in the box");
+    }
+    await attempt("not a link", 200, "", /starts with https/);
+    await attempt("http://example.com/b.json", 200, "", /starts with https/);
+    await attempt("https://example.com/b.json", 404, "", /error 404/);
+    await attempt("https://example.com/b.json", 200, "<!doctype html>", /web page/);
+    await attempt("https://example.com/b.json", 200, "{}", /not a Field Notes backup/);
+    await attempt("https://example.com/b.json", 200, null, /Download the file/);
+    T.click('[data-act="opensettings"]');
+    fakeFetch(200, notesBackup());
+    T.click('[data-act="noteslink"]');
+    T.click('.tab[data-tab="log"]');
+    await wait(80);
+    assert(!/will change/.test(T.text()), "preview opened after leaving Settings");
+    T.click('[data-act="opensettings"]');
+    T.click('[data-act="noteslink"]');
+    T.click('[data-act="rvopen"]');
+    await wait(80);
+    T.click('[data-act="rvexit"]');
+    assert(!/will change/.test(T.text()), "preview was waiting behind memory review");
+    eq(ev("JSON.stringify(state)"), before);
+  });
+
   /* ================= import and bulk moves (v9.3) ================= */
 
   test("import: one tap adds everyone as Acquaintance; existing and file tiers win; undo removes exactly the batch", async function () {

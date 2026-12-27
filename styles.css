@@ -58,7 +58,7 @@ h2 { font-family: ui-serif, Georgia, serif; font-size: 20px; font-weight: 400; m
 h3 { font-size: 14px; font-weight: 500; margin: 0 0 11px; }
 
 /* ---------- inputs ---------- */
-input[type=text], input[type=search], input[type=tel], input[type=email], input[type=password], input[type=file], textarea, select {
+input[type=text], input[type=search], input[type=tel], input[type=email], input[type=url], input[type=password], input[type=file], textarea, select {
   width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
   color: var(--text); font: inherit; font-size: 16px; padding: 11px 12px; outline: none;
 }
@@ -687,3 +687,6 @@ details.rowmore > summary .n { flex: 1; min-width: 0; }
 }
 .rvnote.none { color: var(--dim); }
 .btn.rvsave { width: 100%; }
+
+/* Notes merge preview */
+.notes-diff p { white-space: pre-wrap; overflow-wrap: anywhere; }
