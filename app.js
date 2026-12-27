@@ -100,7 +100,7 @@
     return setting("showSub", "on") === "on" ? '<p class="sub">' + text + "</p>" : "";
   }
 
-  var APP_VERSION = "9.17";
+  var APP_VERSION = "9.18";
   /* Test mode exists only on a local dev server with ?fntest=1. It uses its
      own storage key so the test suite can never read or write real contacts. */
   var TEST = /[?&]fntest=1/.test(location.search) &&
@@ -108,6 +108,7 @@
   var KEY = TEST ? "field-notes-TEST" : "field-notes-v4";   // v4 kept: migrates older saves in place
   var PREV_KEY = KEY + ".prev";   // one-step rollback copy, written before each update
   var VER_KEY = KEY + ".ver";     // last app version that ran on this device
+  var DRAFT_KEY = KEY + ".review"; // half-typed memory review answers, by contact id
   var BACKUP_NAG_DAYS = 30;
 
   /* ============================================================
@@ -123,6 +124,7 @@
   var calDay = "";             // selected day in the past view
   var nudgeFor = null;   // contact id currently shown in the reminder card
   var cleanup = null;    // { filter, marked:{id:true} } when the purge screen is open
+  var review = null;     // { group, back: [..] } while the memory review is open
   var queueIndex = 0, queueHistory = [];
   var qDraft = { tier: "Acquaintance", potential: "" };
   var qOpen = false;          // "More details" on the Add tab
@@ -1218,6 +1220,7 @@
     return pageHead("tiering", "Everyone, sorted", "Tiering") +
       subLine("Search covers names, notes and tags.") +
       onboardingHTML() +
+      reviewCardHTML() +
       (pending.length ? '<div class="card warn rowsplit"><p class="note" style="margin:0">' + pending.length + ' imported contacts are waiting to be sorted.</p><button class="btn-ghost" data-act="gotoadd">Sort them →</button></div>' : "") +
       '<div class="seg" role="group" aria-label="Browse by">' +
         ["tier", "vibe", "school", "company", "city", "tag"].map(function (b) {
@@ -1731,6 +1734,11 @@
         (rated ? '<p class="hint">' + rated + ' contact' + (rated === 1 ? " is" : "s are") +
           ' still rated <strong>Some</strong> from the old four-level scale. Moderate now sits above it, ' +
           'so re-rate them as you come across them \u2014 nothing was changed automatically.</p>' : "") +
+      "</div>" +
+
+      '<div class="card"><h3>Memory review</h3>' +
+        '<p class="note">Go through people one at a time and write what you remember.</p>' +
+        '<div class="field"><button class="btn-ghost" data-act="rvopen">Open memory review \u2192</button></div>' +
       "</div>" +
 
       /* --- cleanup, moved out of Add --- */
@@ -2399,6 +2407,149 @@
       "</div>";
   }
 
+  /* ---------- memory review (v9.18) ----------
+     One person at a time, four optional prompts, answers added under whatever
+     the notes already say. c.review = { s: "done" | "skip", at: date } is the
+     only new field, so progress survives closing the app and travels with
+     backups and sync. */
+  var REVIEW_GROUPS = [
+    { key: "inner", tiers: ["Close", "Dawg", "Middle"] },
+    { key: "net",   tiers: ["Networking"] },
+    { key: "penn",  tiers: ["Acquaintance"], penn: true } ];
+  var REVIEW_PROMPTS = [
+    { key: "met",      label: "How we met",         line: "How we met",  ph: "Where, when, through whom" },
+    { key: "remember", label: "What I remember",    line: "I remember",  ph: "A story, a detail, something they said" },
+    { key: "cares",    label: "What they care about", line: "Cares about", ph: "People, work, causes, hobbies" },
+    { key: "follow",   label: "One follow-up idea", line: "Follow up",   ph: "Something to ask, send or do" } ];
+
+  function reviewGroup(key) { return REVIEW_GROUPS.filter(function (g) { return g.key === key; })[0]; }
+  function reviewTitle(g) {
+    var n = g.tiers.map(tierLabel).map(function (t) { return t === "Acquaintance" ? "acquaintances" : t; });
+    return (g.penn ? "Penn " : "") + (n.length > 1 ? n.slice(0, -1).join(", ") + " and " + n[n.length - 1] : n[0]);
+  }
+  /* Everyone in a group, in tier order and then by name. */
+  function reviewPeople(g) {
+    return state.contacts.filter(function (c) {
+      return !c.pending && g.tiers.indexOf(c.tier) !== -1 && (!g.penn || isPenn(c));
+    }).sort(function (a, b) {
+      return g.tiers.indexOf(a.tier) - g.tiers.indexOf(b.tier) || (a.name || "").localeCompare(b.name || "");
+    });
+  }
+  function reviewStats(g) {
+    var all = reviewPeople(g), left = all.filter(function (c) { return !c.review; });
+    return { total: all.length, left: left, seen: all.length - left.length,
+             skipped: all.filter(function (c) { return c.review && c.review.s === "skip"; }).length };
+  }
+  function nextReviewGroup() {
+    return REVIEW_GROUPS.filter(function (g) { return reviewStats(g).left.length; })[0] || null;
+  }
+
+  function readDrafts() {
+    try { return JSON.parse(localStorage.getItem(DRAFT_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function writeDraft(id, d) {
+    var all = readDrafts();
+    if (d && REVIEW_PROMPTS.some(function (p) { return d[p.key]; })) all[id] = d; else delete all[id];
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify(all)); } catch (e) {}
+  }
+  function typedAnswers() {
+    var d = {};
+    REVIEW_PROMPTS.forEach(function (p) {
+      var el = document.getElementById("rv-" + p.key);
+      if (el && el.value) d[p.key] = el.value;
+    });
+    return d;
+  }
+  /* The old note is kept character for character; answers go below it. */
+  function withAnswers(notes, d) {
+    var lines = REVIEW_PROMPTS.filter(function (p) { return (d[p.key] || "").trim(); })
+      .map(function (p) { return p.line + ": " + d[p.key].trim(); });
+    if (!lines.length) return notes || "";
+    return (notes ? notes + (/\n$/.test(notes) ? "" : "\n") : "") + lines.join("\n");
+  }
+
+  var reviewTapAt = 0;
+  function finishReview(c, how) {
+    if (Date.now() - reviewTapAt < 350) return;    // a double tap must not finish the next person too
+    reviewTapAt = Date.now();
+    var d = typedAnswers(), oldNotes = c.notes, oldReview = c.review, oldStamp = c.updatedAt;
+    if (how === "done") c.notes = withAnswers(c.notes, d);
+    c.review = { s: how, at: today() };
+    touch(c);
+    state.updatedAt = nowISO();
+    if (!save()) {                 // storage full or blocked: say so, keep the typed text
+      c.notes = oldNotes; c.updatedAt = oldStamp;
+      if (oldReview) c.review = oldReview; else delete c.review;
+      writeDraft(c.id, d);
+      toast("Could not save on this device. Your text is still here.");
+      return;
+    }
+    writeDraft(c.id, how === "done" ? null : d);   // a skipped person keeps what was typed
+    review.back.push({ id: c.id, group: review.group, before: oldNotes, after: c.notes, draft: d });
+    render(); scheduleSync();
+    window.scrollTo(0, 0);
+  }
+  /* Back reopens the last person with their answers in the boxes again. If the
+     note was changed since, it is left alone and the boxes start empty. */
+  function reviewBack() {
+    var h = review.back.pop(), c = h && byId(h.id);
+    if (c) {
+      if ((c.notes || "") === (h.after || "")) { c.notes = h.before || ""; writeDraft(c.id, h.draft); }
+      delete c.review;
+      review.group = h.group;
+      review.first = c.id;
+      touch(c); commit();
+    } else render();
+    window.scrollTo(0, 0);
+  }
+
+  function reviewCardHTML() {
+    var g = nextReviewGroup();
+    if (!g) return "";
+    var s = reviewStats(g);
+    return '<div class="card rowsplit rvcard"><p class="note" style="margin:0">Memory review: ' + s.seen + " of " + s.total + '</p><button class="btn-ghost sm" data-act="rvopen">' +
+      (s.seen ? "Continue" : "Start") + " \u2192</button></div>";
+  }
+
+  function viewReview() {
+    var exit = '<button class="btn-ghost sm" data-act="rvexit">Exit</button>';
+    var g = review.group && reviewGroup(review.group), s = g && reviewStats(g);
+    if (!g || !s.left.length) {
+      return '<div class="rowsplit"><div>' + pageHead("review", "One person at a time", "Memory review") + "</div>" + exit + "</div>" +
+        subLine("Write what you remember about each person. Answers go into their notes on this device, under what is already there.") +
+        (g ? '<p class="ok">' + esc(reviewTitle(g)) + ": finished.</p>" : "") +
+        REVIEW_GROUPS.map(function (x) {
+          var t = reviewStats(x), next = nextReviewGroup() === x;
+          return '<div class="card rvgroup"><h3>' + esc(reviewTitle(x)) + "</h3>" +
+            '<p class="note">' + (t.total ? t.seen + " of " + t.total + " done" + (t.skipped ? ", " + t.skipped + " of them skipped" : "") : "Nobody here yet") + "</p>" +
+            (t.left.length ? '<button class="' + (next ? "btn" : "btn-ghost") + '" data-act="rvstart" data-val="' + x.key + '">' + (t.seen ? "Continue" : "Start") + "</button> " : "") +
+            (t.skipped ? '<button class="btn-ghost" data-act="rvunskip" data-val="' + x.key + '">Review skipped people (' + t.skipped + ")</button>" : "") +
+            "</div>";
+        }).join("") +
+        (review.back.length ? '<button class="btn-ghost" data-act="rvback">\u2190 Back to the last person</button>' : "");
+    }
+    var c = (review.first && s.left.filter(function (x) { return x.id === review.first; })[0]) || s.left[0];
+    review.cur = c.id;
+    var d = readDrafts()[c.id] || {}, pos = s.seen + 1;
+    return '<div class="rowsplit"><span class="queue-pos rvpos">' + pos + " of " + s.total + "</span>" + exit + "</div>" +
+      '<div class="rvbar" aria-hidden="true"><i style="width:' + Math.round(s.seen / s.total * 100) + '%"></i></div>' +
+      '<div class="card rvperson">' +
+        '<div class="queue-name">' + esc(c.name || "No name") + "</div>" +
+        '<p class="note rvmeta"><strong>' + esc(tierLabel(c.tier)) + "</strong><br>School: " + esc(c.school || "not saved") +
+          "<br>Company: " + esc(c.company || "not saved") + "</p>" +
+        '<label class="f">Current note</label>' +
+        '<div class="rvnote' + (c.notes ? "" : " none") + '">' + (c.notes ? esc(c.notes) : "Nothing yet") + "</div>" +
+        REVIEW_PROMPTS.map(function (p) {
+          return '<div class="field"><label class="f" for="rv-' + p.key + '">' + p.label + "</label>" +
+            '<textarea rows="2" id="rv-' + p.key + '" class="rvin" placeholder="' + p.ph + '">' + esc(d[p.key] || "") + "</textarea></div>";
+        }).join("") +
+        '<div class="field"><button class="btn rvsave" data-act="rvsave" data-id="' + c.id + '">Save and next</button></div>' +
+        '<div class="queue-nav"><button class="btn-ghost" data-act="rvback"' + (review.back.length ? "" : " disabled") + ">\u2190 Back</button>" +
+          '<button class="btn-ghost" data-act="rvskip" data-id="' + c.id + '">Skip \u2192</button></div>' +
+        '<p class="hint">Every box is optional.</p>' +
+      "</div>";
+  }
+
   /* ---------- add / queue ---------- */
   function viewAdd() {
     if (importPreview) return viewImportPreview();
@@ -2486,7 +2637,7 @@
             "</div>" +
             '<div class="field grid2">' +
               '<div><label class="f">City</label><input type="text" value="' + esc(cur.location) + '" data-act="setloc" data-id="' + cur.id + '" placeholder="Optional"></div>' +
-              '<div><label class="f">Notes</label><input type="text" value="' + esc(cur.notes) + '" data-act="setnotes" data-id="' + cur.id + '" placeholder="Optional"></div>' +
+              '<div><label class="f">Notes</label><textarea rows="1" data-act="setnotes" data-id="' + cur.id + '" placeholder="Optional">' + esc(cur.notes) + '</textarea></div>' +
             "</div>" +
             '<div class="field"><button class="btn-danger" data-act="queuedelete" data-id="' + cur.id + '">Delete this contact</button></div>' +
             "</details>") +
@@ -2582,6 +2733,7 @@
     document.getElementById("view").innerHTML =
       /* cleanup and the import preview are modes, not tabs: they take over
          whatever screen you launched them from, including Settings. */
+      review ? viewReview() :
       cleanup ? viewCleanup() :
       importPreview ? viewImportPreview() :
       tab === "tiering" ? viewTiering() :
@@ -2645,7 +2797,7 @@
     var i = c ? coldInfo(c) : null;
     // Never over the Add tab (it would sit on what you are typing) or the
     // Reach tab (the same person is already in the list underneath).
-    if (!c || !i || !i.cold || tab === "add" || tab === "reconnect" || importPreview || cleanup) { host.hidden = true; host.innerHTML = ""; return; }
+    if (!c || !i || !i.cold || tab === "add" || tab === "reconnect" || importPreview || cleanup || review) { host.hidden = true; host.innerHTML = ""; return; }
     host.hidden = false;
     host.innerHTML =
       '<div class="nudge-body">' +
@@ -2727,7 +2879,7 @@
     var tabBtn = e.target.closest(".tab");
     if (tabBtn) {
       tab = tabBtn.dataset.tab; selectMode = false; selected = {}; openId = null;
-      importPreview = null; cleanup = null; orderSnapshot = null; listLimit = LIST_STEP;
+      importPreview = null; cleanup = null; review = null; orderSnapshot = null; listLimit = LIST_STEP;
       render();
       focusCapture();
       return;
@@ -3237,7 +3389,7 @@
         }
         break;
 
-      case "opensettings": tab = "settings"; openId = null; importPreview = null; cleanup = null; render(); break;
+      case "opensettings": tab = "settings"; openId = null; importPreview = null; cleanup = null; review = null; render(); break;
       case "setsub":
         state.settings.subtitle[val] = !state.settings.subtitle[val];
         commit();
@@ -3247,6 +3399,24 @@
         if (val !== "on" && tab === "reconnect") tab = "tiering";
         if (val === "off") nudgeFor = null;
         commit();
+        break;
+      case "rvopen": {
+        var ng = nextReviewGroup();
+        review = { group: ng && reviewStats(ng).seen ? ng.key : "", back: [] };   // first time: show the three groups
+        cleanup = null; importPreview = null;
+        render(); window.scrollTo(0, 0);
+        break;
+      }
+      case "rvstart": review.group = val; render(); window.scrollTo(0, 0); break;
+      case "rvexit": review = null; render(); window.scrollTo(0, 0); break;
+      case "rvsave": if (review && c) finishReview(c, "done"); break;
+      case "rvskip": if (review && c) finishReview(c, "skip"); break;
+      case "rvback": if (review) reviewBack(); break;
+      case "rvunskip":
+        reviewPeople(reviewGroup(val)).forEach(function (x) {
+          if (x.review && x.review.s === "skip") { delete x.review; touch(x); }
+        });
+        review.group = val; commit(); window.scrollTo(0, 0);
         break;
       case "clearlog": logQuery = ""; render(); break;
       case "clopen": cleanup = { filter: "untagged", marked: {}, q: "" }; tab = "settings"; render(); break;
@@ -3318,6 +3488,11 @@
     if (d.open) detailsOpenId = d.dataset.id;
     else if (detailsOpenId === d.dataset.id) detailsOpenId = null;
   }, true);
+
+  // Memory review: every keystroke is kept, in case the phone closes the app.
+  document.addEventListener("input", function (e) {
+    if (review && e.target && e.target.classList && e.target.classList.contains("rvin")) writeDraft(review.cur, typedAnswers());
+  });
 
   document.addEventListener("input", function (e) {
     if (e.target && e.target.id === "qLine" && !qPennOn() && pennText(e.target.value)) {
@@ -3502,8 +3677,20 @@
     return out.map(function (s) { return s.trim(); });
   }
 
+  /* A line break inside quotes belongs to the cell (notes can have several
+     lines). If the quotes do not pair up, fall back to one row per line. */
+  function csvLines(text) {
+    var out = [], cur = "", q = false;
+    String(text).split(/\r?\n/).forEach(function (l) {
+      cur = q ? cur + "\n" + l : l;
+      if ((l.match(/"/g) || []).length % 2) q = !q;
+      if (!q) out.push(cur);
+    });
+    return q ? String(text).split(/\r?\n/) : out;
+  }
+
   function parseCSV(text) {
-    var lines = text.split(/\r?\n/).filter(function (l) { return l.trim(); });
+    var lines = csvLines(text).filter(function (l) { return l.trim(); });
     if (lines.length < 2) return [];
     var headerIdx = 0;
     for (var i = 0; i < Math.min(lines.length, 8); i++) {

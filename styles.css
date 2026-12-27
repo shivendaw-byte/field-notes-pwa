@@ -675,3 +675,15 @@ details.rowmore > summary .n { flex: 1; min-width: 0; }
 .logbtn.kindbtn.set { color: #e7e5e4; border-color: rgba(255,255,255,.24); }
 .rowsum.timesum { color: #d6d3d1; }
 .chip.bondchip.sugg { border-style: dashed; border-color: rgba(255,255,255,.35); }
+
+/* ---- v9.18: memory review ---- */
+.rvbar { height: 4px; border-radius: 4px; background: var(--line); margin: 10px 0 14px; overflow: hidden; }
+.rvbar i { display: block; height: 100%; background: var(--rare); }
+.queue-pos.rvpos { font-size: 14px; color: var(--muted); }
+.rvmeta strong { color: var(--text); font-weight: 500; }
+.rvnote {
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; color: var(--text);
+  max-height: 190px; overflow-y: auto; padding: 10px 12px; border-left: 2px solid var(--line);
+}
+.rvnote.none { color: var(--dim); }
+.btn.rvsave { width: 100%; }

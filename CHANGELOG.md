@@ -1,5 +1,12 @@
 # Changelog
 
+## 9.18 — 2026-12-23
+- Memory review: go through people one at a time (Close, Dawg and Middle, then Networking, then Penn acquaintances). Each person shows name, tier, school, company and current note, with four optional boxes: how we met, what I remember, what they care about, one follow-up idea.
+- Answers are added to that person's notes, below what was there. The old note is never changed. Back takes the last save out again.
+- Shows "23 of 171". Skipped people stay skipped until you tap "Review skipped people". Half-typed answers survive the phone closing the app.
+- Opens from the card on Tiering or from Settings.
+- CSV import: a note with several lines is read as one contact (each line used to become its own row).
+
 ## 9.17 — 2026-12-16
 - What kind of time: after you log someone, one optional row of Goal / Fun / Real talk (any mix) and 1h / 3h / Day. It opens under the person you just logged on the Log tab, on their card for the day, and on any Past day through "+ Kind". Skip it and logging works exactly as before.
 - The open card shows "About 14 hours together · mostly fun", and says so once you pass a mark from Hall's 2018 study (~50h casual friend, ~90h friend, 200h+ close). Hidden in discreet mode.

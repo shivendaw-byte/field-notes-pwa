@@ -83,6 +83,10 @@ One entry per release. Newest last.
 - Data: `c.spent = { date: { k: [...], m } }` beside `c.interactions`. Merge and import union it; sync lets the newer copy decide a day both devices describe; migrate drops malformed entries.
 - Tests: 102 of 102 pass (5 new). Checked at 375px: the strip is one row on the card and in the Log list, even with all three kinds picked. The open card is 410px, 531px on a day you logged them (measured, fake contact with phone and email).
 
+## v9.18 — memory review (2026-12-23)
+- Shipped: see CHANGELOG. Data: `c.review = { s: "done" | "skip", at }`; half-typed answers sit under a separate storage key ending in `.review`.
+- Tests: 108 of 108 pass (6 new).
+
 ## Where things stand
 - Live version: **9.17** on https://field-notes-two-blond.vercel.app and https://field-notes-pwa-gules.vercel.app.
 - On your phone: open the app once. It reloads itself and shows "Updated to v9.17". Check the bottom of the Add tab.

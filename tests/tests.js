@@ -1813,6 +1813,91 @@
     assert(T.$$(".row").every(function (r) { return r.querySelector(".tag.pn"); }), "a non-Penn row is showing");
   });
 
+  /* ================= memory review (v9.18) ================= */
+
+  function reviewState() {
+    var s = FNFake.makeState(0, 1);
+    function p(id, name, tier, o) {
+      s.contacts.push(Object.assign(FNFake.makeContacts(1, 7)[0], { id: id, name: name, tier: tier, notes: "", school: "", company: "", email: "", interactions: [], lastContact: "" }, o || {}));
+    }
+    p("m1", "Mid One", "Middle"); p("d1", "Dawg One", "Dawg"); p("dh", "Hard One", "Die-hard");
+    p("c2", "Close Two", "Close"); p("c1", "Close Bea", "Close", { notes: "Old note, two spaces.  ", school: "Penn", company: "Acme" });
+    p("w", "Waiting", "Close", { pending: true });
+    p("n1", "Net One", "Networking");
+    p("a1", "Acq Penn", "Acquaintance", { school: "Penn" }); p("a2", "Acq Other", "Acquaintance", { school: "Drexel" });
+    return s;
+  }
+  function rv(act) { ev("reviewTapAt = 0"); T.click('[data-act="' + act + '"]'); }
+  async function openReview() {
+    await boot(reviewState(), { ver: "x" });
+    T.click('[data-act="rvopen"]'); T.click('[data-act="rvstart"][data-val="inner"]');
+  }
+  function who() { return T.$(".rvperson .queue-name").textContent; }
+
+  test("memory review: groups, order and who is in them", async function () {
+    await boot(reviewState(), { ver: "x" });
+    eq(ev("REVIEW_GROUPS.map(function (g) { return reviewPeople(g).map(function (c) { return c.id; }); })"),
+       [["c1", "c2", "d1", "m1"], ["n1"], ["a1"]]);
+  });
+
+  test("memory review: shows the person, saves under the old note, moves on, survives reopening", async function () {
+    await openReview();
+    eq(T.$(".rvpos").textContent, "1 of 4"); eq(who(), "Close Bea");
+    var t = T.$(".rvperson").innerText;
+    assert(/Close/.test(t) && /School: Penn/.test(t) && /Company: Acme/.test(t) && /Old note, two spaces\./.test(t), t);
+    T.type("#rv-met", "NSO, by the quad"); T.type("#rv-follow", " Ask about Lisbon ");
+    rv("rvsave");
+    eq(T.stored().contacts.filter(function (c) { return c.id === "c1"; })[0].notes,
+       "Old note, two spaces.  \nHow we met: NSO, by the quad\nFollow up: Ask about Lisbon");
+    eq(ev("byId('c1').followUp || ''"), "", "the idea must not become a promise on Reach");
+    eq(T.$(".rvpos").textContent, "2 of 4"); eq(who(), "Close Two"); eq(T.$("#rv-met").value, "");
+    T.type("#rv-cares", "half typed");
+    await boot(null, { keep: true });
+    T.click('[data-act="rvopen"]');
+    eq(who(), "Close Two"); eq(T.$("#rv-cares").value, "half typed", "a half-typed answer was lost");
+  });
+
+  test("memory review: skip stays skipped until asked for, and finishing a group offers the next", async function () {
+    await openReview();
+    T.type("#rv-met", "kept"); rv("rvskip");
+    eq(ev("byId('c1').notes"), "Old note, two spaces.  ");
+    rv("rvsave"); rv("rvsave"); rv("rvsave");
+    eq(ev("byId('c2').notes"), "", "saving with nothing typed must not write to the note");
+    assert(/4 of 4 done, 1 of them skipped/.test(T.text()), T.text());
+    assert(T.$('.btn[data-act="rvstart"][data-val="net"]'), "Networking should be next");
+    T.click('[data-act="rvunskip"]');
+    eq(who(), "Close Bea"); eq(T.$(".rvpos").textContent, "4 of 4"); eq(T.$("#rv-met").value, "kept");
+  });
+
+  test("memory review: Back restores the exact note and the answers; a double tap saves one person", async function () {
+    await openReview();
+    T.type("#rv-remember", "Chess"); ev("reviewTapAt = 0");
+    T.click(".rvsave"); T.click(".rvsave");
+    eq(who(), "Close Two");
+    T.click('[data-act="rvback"]');
+    eq(who(), "Close Bea"); eq(ev("byId('c1').notes"), "Old note, two spaces.  "); eq(T.$("#rv-remember").value, "Chess");
+    rv("rvsave"); ev("byId('c1').notes += ' edited'; commit()");
+    T.click('[data-act="rvback"]');
+    eq(ev("byId('c1').notes"), "Old note, two spaces.  \nI remember: Chess edited", "a later edit was overwritten");
+  });
+
+  test("memory review: if the phone cannot save, nothing is lost and it says so", async function () {
+    await openReview();
+    T.type("#rv-met", "Keep me");
+    ev("window.__save = save; save = function () { return false; }"); rv("rvsave");
+    eq(who(), "Close Bea"); eq(T.$("#rv-met").value, "Keep me"); eq(ev("byId('c1').notes"), "Old note, two spaces.  ");
+    assert(/Could not save/.test(T.$("#toast").textContent)); ev("save = window.__save");
+  });
+
+  test("memory review: fits 375px, and notes with several lines survive CSV", async function () {
+    await openReview();
+    var d = T.app().document.documentElement;
+    assert(d.scrollWidth <= d.clientWidth, "sideways scroll");
+    var rows = ev("(function () { byId('c1').notes = 'One, \"two\"\\nThree'; return parseCSV(csvString()); })()");
+    eq(rows.length, 9);
+    eq(rows.filter(function (r) { return r.name === "Close Bea"; })[0].notes, 'One, "two"\nThree');
+  });
+
   /* ================= import and bulk moves (v9.3) ================= */
 
   test("import: one tap adds everyone as Acquaintance; existing and file tiers win; undo removes exactly the batch", async function () {
